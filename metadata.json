@@ -1,0 +1,6 @@
+{
+  "name": "Quantic Pipeline Studio",
+  "description": "Interactive quantitative equity research workbench replicating the 8-module Quantic pipeline from fundamental screening through causal Quantiacs backtesting.",
+  "requestFramePermissions": [],
+  "capabilities": []
+}
