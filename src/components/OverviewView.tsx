@@ -97,6 +97,32 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onSelectModule }) =>
         ))}
       </div>
 
+      {/* Direct Python Script Downloads */}
+      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">Scripts de Machine Learning Causal (M9) listos para descargar</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Ensamble stacking purgado (Ridge + HistGradientBoosting + MLP), Ledoit-Wolf real y compuerta 4% × ATR(14)/P.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <a
+            href="/downloads/strategy_quantiacs_ml.py"
+            download="strategy_quantiacs_ml.py"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors whitespace-nowrap"
+          >
+            Descargar strategy_quantiacs_ml.py
+          </a>
+          <a
+            href="/downloads/entrenar_ml_causal_real.py"
+            download="entrenar_ml_causal_real.py"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors whitespace-nowrap"
+          >
+            Descargar entrenar_ml_causal_real.py
+          </a>
+        </div>
+      </div>
+
       {/* Ablation quick chart + marginal attribution */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
         <div className="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-5 flex flex-col">

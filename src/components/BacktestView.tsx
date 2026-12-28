@@ -88,6 +88,34 @@ export const BacktestView: React.FC = () => {
         </button>
       </div>
 
+      {/* Downloadable M9 ML Python Scripts */}
+      <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">Archivos nuevos de Machine Learning (M9)</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Descarga directa de la estrategia compatible con <span className="font-mono">qnt.backtester.backtest_ml</span> y el script local de ablación con tus columnas reales M1–M5.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <a
+            href="/downloads/strategy_quantiacs_ml.py"
+            download="strategy_quantiacs_ml.py"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            strategy_quantiacs_ml.py
+          </a>
+          <a
+            href="/downloads/entrenar_ml_causal_real.py"
+            download="entrenar_ml_causal_real.py"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            entrenar_ml_causal_real.py
+          </a>
+        </div>
+      </div>
+
       {/* Ablation Table */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200">
