@@ -73,6 +73,8 @@ except ImportError:
 # =============================================================================
 # HIPERPARÁMETROS CENTRALES (TRANSPARENTES Y SIN SOBREAJUSTE)
 # =============================================================================
+COMPETITION_TYPE = "stocks_nasdaq100"  # "stocks_nasdaq100" o "stocks_s&p500"
+MODEL_MODE = "ensemble"     # "ensemble" (Ridge+GBR+MLP OOF) o "ridge" (lineal estable, rápido)
 USE_FUNDAMENTALS = True     # True = Precio + SEC PIT (M1-M4); False = Solo precio (para ablación A/B)
 HORIZON_DAYS = 21           # Horizonte de predicción (1 mes bursátil)
 MIN_TRAIN_DATES = 180       # Mínimo de fechas válidas antes de entrenar
@@ -82,10 +84,12 @@ TRAIN_WINDOW_DAYS = 504     # ~2 años móviles de entrenamiento (evita deriva)
 
 COV_LOOKBACK = 126          # Ventana causal para covarianza Ledoit-Wolf
 U_MAX = 0.08                # Tope máximo por activo (8%)
-TOP_K_CAP = 20              # Máximo de posiciones activas
-KAPPA_COST = 1.5            # Multiplicador de fricción 4% * ATR(14) / P
-SIGNAL_BLEND_GMVP = 0.55    # Peso de señal ML vs GMVP (0.55 ML / 0.45 GMVP)
-TURNOVER_SMOOTH = 0.65      # Suavizado respecto al día previo (si aplica)
+TOP_K_CAP = 25              # Máximo de posiciones activas (mayor diversificación)
+KAPPA_COST = 0.5            # Multiplicador de fricción 4% * ATR(14) / P
+SIGNAL_BLEND_GMVP = 0.35    # Peso de señal ML vs GMVP (35% ML / 65% GMVP defensivo)
+TURNOVER_SMOOTH = 0.35      # Fracción de cartera nueva en cada rebalanceo (35% nueva / 65% previa)
+REBALANCE_STEP_DAYS = 21    # Cada cuántos días hábiles rebalancear (1=diario, 5=semanal, 21=mensual)
+PREDICT_LAST_ONLY = False   # False = obligatorio en backtest_ml para no dejar días en efectivo
 RANDOM_SEED = 42
 
 
@@ -208,14 +212,17 @@ def build_feature_panels(data) -> tuple[dict[str, pd.DataFrame], pd.DataFrame, p
     return features_z, close, atr14_pct, liquid
 
 
-def _load_sec_fundamentals_pit(data, close: pd.DataFrame) -> dict[str, pd.DataFrame]:
+_SEC_CACHE: dict[str, object] = {"ind": None}
+
+
+def preload_sec_cache(full_data) -> bool:
     """
-    Carga indicadores SEC point-in-time oficiales de Quantiacs (qnt.data.secgov_fundamental)
-    y calcula ratios fundamentales alineados a la fecha real de publicación (sin look-ahead).
+    Descarga los fundamentales SEC point-in-time UNA sola vez en memoria antes
+    de backtest_ml. En cada train()/predict() se recorta estrictamente hasta
+    close.index.max() (sin look-ahead). Evita bajar 7 chunks 100+ veces.
     """
-    out: dict[str, pd.DataFrame] = {}
     if not HAS_QNT_FUND or qnfund is None:
-        return out
+        return False
     try:
         available = set(qnfund.get_standard_indicator_names())
         wanted = [
@@ -232,15 +239,51 @@ def _load_sec_fundamentals_pit(data, close: pd.DataFrame) -> dict[str, pd.DataFr
         ]
         chosen = [name for name in wanted if name in available]
         if not chosen:
-            return out
+            return False
+        _SEC_CACHE["ind"] = qnfund.load_indicators_for(full_data, indicator_names=chosen)
+        return True
+    except Exception:
+        return False
 
-        ind = qnfund.load_indicators_for(data, indicator_names=chosen)
+
+def _load_sec_fundamentals_pit(data, close: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """
+    Carga indicadores SEC point-in-time oficiales de Quantiacs (qnt.data.secgov_fundamental)
+    y calcula ratios fundamentales alineados a la fecha real de publicación (sin look-ahead).
+    """
+    out: dict[str, pd.DataFrame] = {}
+    if not HAS_QNT_FUND or qnfund is None:
+        return out
+    try:
+        ind = _SEC_CACHE.get("ind")
+        if ind is None:
+            available = set(qnfund.get_standard_indicator_names())
+            wanted = [
+                "assets",
+                "liabilities",
+                "equity",
+                "net_income",
+                "operating_income",
+                "total_revenue",
+                "sales",
+                "revenues",
+                "operating_cash_flow",
+                "cash_flow_from_operating_activities",
+            ]
+            chosen = [name for name in wanted if name in available]
+            if not chosen:
+                return out
+            ind = qnfund.load_indicators_for(data, indicator_names=chosen)
+
+        cutoff_dt = close.index.max()
 
         def _get(names: list[str]) -> pd.DataFrame | None:
             for nm in names:
                 if nm in ind.coords["field"].values:
-                    df = ind.sel(field=nm).to_pandas().astype(float)
-                    return df.reindex(index=close.index, columns=close.columns).ffill()
+                    df = ind.sel(field=nm).to_pandas().astype(float).sort_index()
+                    # Recorte causal estricto: jamás usar filas posteriores a cutoff_dt
+                    df = df.loc[:cutoff_dt]
+                    return df.reindex(columns=close.columns).reindex(close.index, method="ffill")
             return None
 
         assets = _get(["assets"])
@@ -281,6 +324,8 @@ def _make_base_models(seed: int = RANDOM_SEED):
         StandardScaler(),
         Ridge(alpha=50.0),
     )
+    if MODEL_MODE == "ridge":
+        return [("ridge", m_ridge)]
     m_gbr = HistGradientBoostingRegressor(
         max_iter=80,
         max_depth=3,
@@ -364,7 +409,12 @@ def _fit_purged_stacking(X: np.ndarray, y: np.ndarray, date_idx: np.ndarray):
     usando exclusivamente predicciones Out-of-Fold con purga temporal.
     """
     unique_dates = np.sort(np.unique(date_idx))
-    n_models = 3
+    base_spec = _make_base_models(RANDOM_SEED)
+    n_models = len(base_spec)
+    if n_models == 1:
+        _, only_mdl = base_spec[0]
+        only_mdl.fit(X, y)
+        return base_spec, np.array([1.0], dtype=float)
     default_weights = np.full(n_models, 1.0 / n_models, dtype=float)
 
     if len(unique_dates) >= 24:
@@ -554,22 +604,94 @@ def train(data):
     }
 
 
+_STATE_PREV: dict[str, object] = {
+    "w": None,
+    "cols": None,
+    "last_ts": None,
+    "days_held": 0,
+    "w_hist": {},
+}
+
+
+def reset_state() -> None:
+    """Limpia el estado de tenencia/pesos previos antes de iniciar un nuevo backtest."""
+    _STATE_PREV["w"] = None
+    _STATE_PREV["cols"] = None
+    _STATE_PREV["last_ts"] = None
+    _STATE_PREV["days_held"] = 0
+    _STATE_PREV["w_hist"] = {}
+
+
 def predict(models, data):
     """
-    Genera pesos causales para cada sesión en el bloque de evaluación.
-    Compatible con qnt.backtester.backtest_ml (retorna DataArray [time, asset]).
+    Genera pesos causales para el bloque de evaluación.
+    Mantiene posiciones entre rebalanceos (REBALANCE_STEP_DAYS) sin caer a efectivo,
+    reduciendo drásticamente la rotación diaria y la fricción en Quantiacs.
     """
     features_z, close, atr14_pct, liquid = build_feature_panels(data)
     feat_names = models.get("feat_names", list(features_z.keys()))
     n_times, n_assets = close.shape
+    cols_list = list(close.columns)
     weights_mat = np.zeros((n_times, n_assets), dtype=float)
 
-    w_prev = None
-    # Evaluamos causalmente la ventana reciente (hasta 30 sesiones) usando solo datos <= t_idx.
-    # Compatible con predict_each_day=False (bloque de rebalanceo) y predict_each_day=True.
-    start_t = max(20, n_times - 30) if n_times > 20 else n_times - 1
+    cur_ts_end = close.index[-1]
+    prev_ts_end = _STATE_PREV.get("last_ts")
+    # Detectar si Quantiacs reinició la simulación (ej. tras "Run the last iteration")
+    if prev_ts_end is None or cur_ts_end < prev_ts_end:
+        reset_state()
+
+    w_hist = _STATE_PREV.get("w_hist")
+    if not isinstance(w_hist, dict):
+        w_hist = {}
+        _STATE_PREV["w_hist"] = w_hist
+
+    prev_w_obj = _STATE_PREV.get("w")
+    prev_cols = _STATE_PREV.get("cols")
+    if isinstance(prev_w_obj, np.ndarray) and isinstance(prev_cols, list) and len(prev_w_obj) == len(prev_cols):
+        if prev_cols == cols_list:
+            w_prev = prev_w_obj.copy()
+        else:
+            w_prev = pd.Series(prev_w_obj, index=prev_cols).reindex(cols_list, fill_value=0.0).to_numpy(dtype=float)
+    else:
+        w_prev = None
+
+    days_held = int(_STATE_PREV.get("days_held") or 0)
+    step_days = max(1, int(REBALANCE_STEP_DAYS))
+
+    if PREDICT_LAST_ONLY:
+        start_t = n_times - 1
+    else:
+        start_t = max(20, n_times - 30) if n_times > 20 else n_times - 1
+
     for t_idx in range(start_t, n_times):
+        ts_t = close.index[t_idx]
         liq_row = liquid.iloc[t_idx].values
+
+        # Reutilizar peso ya calculado en días solapados entre bloques de backtest_ml
+        cached_entry = w_hist.get(ts_t)
+        if cached_entry is not None:
+            c_cols, c_w = cached_entry
+            if c_cols == cols_list:
+                w_t = c_w
+            else:
+                w_t = pd.Series(c_w, index=c_cols).reindex(cols_list, fill_value=0.0).to_numpy(dtype=float)
+            weights_mat[t_idx] = w_t
+            w_prev = w_t
+            continue
+
+        should_rebalance = (w_prev is None) or (float(np.sum(w_prev)) < 0.5) or (days_held >= step_days)
+        if not should_rebalance:
+            # Mantener posiciones previas (respetando is_liquid), sin caer a efectivo
+            w_hold = np.where(liq_row, np.maximum(w_prev, 0.0), 0.0)
+            s_h = float(np.sum(w_hold))
+            if s_h > 1e-8:
+                w_t = w_hold / s_h
+                weights_mat[t_idx] = w_t
+                w_prev = w_t
+                days_held += 1
+                w_hist[ts_t] = (cols_list, w_t)
+                continue
+
         atr_row = atr14_pct.iloc[t_idx].values
         c_win_start = max(0, t_idx - COV_LOOKBACK + 1)
         close_win = close.iloc[c_win_start : t_idx + 1].values
@@ -589,12 +711,23 @@ def predict(models, data):
                 P = np.column_stack(preds)
                 mu_ml[ok] = P @ models["meta_weights"]
         else:
-            # Fallback limpio basado en momentum ajustado por vol si aún no hay historial
             mu_ml = features_z["m4_ret_60d_voladj"].iloc[t_idx].values
 
         w_t = _allocate_m6_m7(mu_ml, close_win, atr_row, liq_row, w_prev=w_prev)
         weights_mat[t_idx] = w_t
         w_prev = w_t
+        days_held = 1
+        w_hist[ts_t] = (cols_list, w_t)
+
+    # Limitar caché histórica en memoria (~90 sesiones recientes)
+    if len(w_hist) > 90:
+        keep_keys = sorted(w_hist.keys())[-90:]
+        _STATE_PREV["w_hist"] = {k: w_hist[k] for k in keep_keys}
+
+    _STATE_PREV["w"] = w_prev
+    _STATE_PREV["cols"] = cols_list
+    _STATE_PREV["last_ts"] = cur_ts_end
+    _STATE_PREV["days_held"] = days_held
 
     if HAS_XARRAY and hasattr(data, "sel"):
         return xr.DataArray(
@@ -610,7 +743,7 @@ def predict(models, data):
 # =============================================================================
 if __name__ == "__main__":
     if HAS_QNT:
-        print("[+] Ejecutando qnt.backtester.backtest_ml (100% causal, walk-forward)...")
+        print(f"[+] Ejecutando qnt.backtester.backtest_ml ({COMPETITION_TYPE}, modo={MODEL_MODE}, paso={REBALANCE_STEP_DAYS}d)...")
         weights = qnbt.backtest_ml(
             train=train,
             predict=predict,
@@ -618,7 +751,7 @@ if __name__ == "__main__":
             retrain_interval=21,           # Reentrenamiento mensual (velocidad lenta M8)
             retrain_interval_after_submit=21,
             predict_each_day=False,
-            competition_type="stocks_nasdaq100",
+            competition_type=COMPETITION_TYPE,
             lookback_period=400,
             start_date="2018-01-01",
             build_plots=True,

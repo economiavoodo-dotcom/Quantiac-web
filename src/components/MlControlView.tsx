@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart,
   Bar,
@@ -7,8 +7,35 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
+  Legend,
 } from 'recharts';
-import { Check, Copy, Download, Upload } from 'lucide-react';
+import { BookOpen, Check, Copy, Download, FileCode2, Plus, Trash2, Upload } from 'lucide-react';
+import { M8_ABLATIONS } from '../data/quanticData';
+import { downloadCsv } from '../lib/quantMath';
+
+interface ExperimentEntry {
+  id: string;
+  name: string;
+  mode: string;
+  sharpe: number;
+  cagrPct: number;
+  maxDdPct: number; // positive magnitude e.g. 15.06
+  notes: string;
+  isBaseline: boolean;
+}
+
+const STORAGE_KEY = 'quantic_m9_experiments_v1';
+
+const M8_BASELINES: ExperimentEntry[] = M8_ABLATIONS.map((a) => ({
+  id: `baseline_${a.strategy}`,
+  name: a.label,
+  mode: 'Referencia M8',
+  sharpe: Number(a.sharpeNet.toFixed(4)),
+  cagrPct: Number((a.cagr * 100).toFixed(2)),
+  maxDdPct: Number((Math.abs(a.maxDd) * 100).toFixed(2)),
+  notes: `Snapshot real M8 · Costo ${a.costAnnualBps.toFixed(1)} bps/año`,
+  isBaseline: true,
+}));
 
 interface CsvPreview {
   filename: string;
@@ -54,15 +81,18 @@ function parseSimpleCsv(text: string): { headers: string[]; rows: string[][] } {
 }
 
 export const MlControlView: React.FC = () => {
-  // Visual configurator for strategy_quantiacs_ml.py
+  // Visual configurator for strategy_quantiacs_ml.py (v1.2)
+  const [competitionType, setCompetitionType] = useState<'stocks_nasdaq100' | 'stocks_s&p500'>('stocks_nasdaq100');
+  const [modelMode, setModelMode] = useState<'ensemble' | 'ridge'>('ensemble');
   const [useFundamentals, setUseFundamentals] = useState(true);
   const [horizonDays, setHorizonDays] = useState(21);
   const [trainWindowDays, setTrainWindowDays] = useState(504);
+  const [rebalanceStepDays, setRebalanceStepDays] = useState(21);
   const [uMaxPct, setUMaxPct] = useState(8);
-  const [topKCap, setTopKCap] = useState(20);
-  const [kappaCost, setKappaCost] = useState(1.5);
-  const [blendMlPct, setBlendMlPct] = useState(55);
-  const [turnoverSmoothPct, setTurnoverSmoothPct] = useState(65);
+  const [topKCap, setTopKCap] = useState(25);
+  const [kappaCost, setKappaCost] = useState(0.5);
+  const [blendMlPct, setBlendMlPct] = useState(35);
+  const [turnoverSmoothPct, setTurnoverSmoothPct] = useState(35);
 
   const [downloading, setDownloading] = useState(false);
   const [downloadMsg, setDownloadMsg] = useState('');
@@ -72,6 +102,77 @@ export const MlControlView: React.FC = () => {
   const [csvData, setCsvData] = useState<CsvPreview | null>(null);
   const [selectedMetric, setSelectedMetric] = useState('');
   const [csvError, setCsvError] = useState('');
+
+  // Persistent A/B experiment tracker (localStorage)
+  const [customRuns, setCustomRuns] = useState<ExperimentEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore invalid storage
+    }
+    return [];
+  });
+  const [expName, setExpName] = useState('');
+  const [expMode, setExpMode] = useState('Solo precio');
+  const [expSharpe, setExpSharpe] = useState('');
+  const [expCagr, setExpCagr] = useState('');
+  const [expMaxDd, setExpMaxDd] = useState('');
+  const [expNotes, setExpNotes] = useState('');
+  const [expErr, setExpErr] = useState('');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(customRuns));
+    } catch {
+      // ignore storage quota error
+    }
+  }, [customRuns]);
+
+  const allExperiments = useMemo(() => [...M8_BASELINES, ...customRuns], [customRuns]);
+
+  const handleAddExperiment = (e: React.FormEvent) => {
+    e.preventDefault();
+    setExpErr('');
+    const s = Number(expSharpe);
+    const c = Number(expCagr || 0);
+    const d = Math.abs(Number(expMaxDd || 0));
+    if (!expName.trim() || !Number.isFinite(s) || expSharpe.trim() === '') {
+      setExpErr('Escribe un nombre y un Sharpe válido.');
+      return;
+    }
+    const entry: ExperimentEntry = {
+      id: `run_${Date.now()}`,
+      name: expName.trim(),
+      mode: expMode,
+      sharpe: Number(s.toFixed(4)),
+      cagrPct: Number(c.toFixed(2)),
+      maxDdPct: Number(d.toFixed(2)),
+      notes: expNotes.trim() || 'Corrida registrada manualmente',
+      isBaseline: false,
+    };
+    setCustomRuns((prev) => [...prev, entry]);
+    setExpName('');
+    setExpSharpe('');
+    setExpCagr('');
+    setExpMaxDd('');
+    setExpNotes('');
+  };
+
+  const handleRemoveRun = (id: string) => {
+    setCustomRuns((prev) => prev.filter((r) => r.id !== id));
+  };
+
+  const handleExportExperiments = () => {
+    downloadCsv(
+      'quantic_experimentos_ab.csv',
+      ['nombre', 'modo', 'sharpe', 'cagr_pct', 'max_dd_pct', 'notas'],
+      allExperiments.map((r) => [r.name, r.mode, r.sharpe, r.cagrPct, r.maxDdPct, r.notes]),
+    );
+  };
 
   const handleCopy = async (key: string, text: string) => {
     try {
@@ -90,16 +191,22 @@ export const MlControlView: React.FC = () => {
       const res = await fetch('/downloads/strategy_quantiacs_ml.py');
       if (!res.ok) throw new Error('No se pudo cargar la plantilla.');
       let src = await res.text();
+      if (src.trimStart().toLowerCase().startsWith('<!doctype') || src.trimStart().toLowerCase().startsWith('<html')) {
+        throw new Error('El servidor devolvió HTML en lugar del archivo Python.');
+      }
 
       const replacements: Array<[RegExp, string]> = [
+        [/^COMPETITION_TYPE\s*=\s*.+$/m, `COMPETITION_TYPE = "${competitionType}"  # Configurado desde Centro ML`],
+        [/^MODEL_MODE\s*=\s*.+$/m, `MODEL_MODE = "${modelMode}"     # Configurado desde Centro ML`],
         [/^USE_FUNDAMENTALS\s*=\s*.+$/m, `USE_FUNDAMENTALS = ${useFundamentals ? 'True' : 'False'}     # Configurado desde Centro ML`],
         [/^HORIZON_DAYS\s*=\s*.+$/m, `HORIZON_DAYS = ${horizonDays}           # Horizonte de predicción (sesiones)`],
         [/^TRAIN_WINDOW_DAYS\s*=\s*.+$/m, `TRAIN_WINDOW_DAYS = ${trainWindowDays}     # Ventana móvil de entrenamiento`],
+        [/^REBALANCE_STEP_DAYS\s*=\s*.+$/m, `REBALANCE_STEP_DAYS = ${rebalanceStepDays}    # Frecuencia de rebalanceo (días hábiles)`],
         [/^U_MAX\s*=\s*.+$/m, `U_MAX = ${(uMaxPct / 100).toFixed(3)}               # Tope máximo por activo`],
         [/^TOP_K_CAP\s*=\s*.+$/m, `TOP_K_CAP = ${topKCap}              # Máximo de posiciones activas`],
         [/^KAPPA_COST\s*=\s*.+$/m, `KAPPA_COST = ${kappaCost.toFixed(1)}            # Multiplicador de fricción 4% * ATR(14) / P`],
         [/^SIGNAL_BLEND_GMVP\s*=\s*.+$/m, `SIGNAL_BLEND_GMVP = ${(blendMlPct / 100).toFixed(2)}    # Peso de señal ML vs GMVP`],
-        [/^TURNOVER_SMOOTH\s*=\s*.+$/m, `TURNOVER_SMOOTH = ${(turnoverSmoothPct / 100).toFixed(2)}      # Suavizado respecto al día previo`],
+        [/^TURNOVER_SMOOTH\s*=\s*.+$/m, `TURNOVER_SMOOTH = ${(turnoverSmoothPct / 100).toFixed(2)}      # Fracción de cartera nueva en cada rebalanceo`],
       ];
 
       for (const [pattern, replacement] of replacements) {
@@ -110,16 +217,42 @@ export const MlControlView: React.FC = () => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `strategy_quantiacs_ml_${useFundamentals ? 'sec' : 'precio'}.py`;
+      a.download = 'strategy_quantiacs_ml.py';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      setDownloadMsg(`Archivo descargado: strategy_quantiacs_ml_${useFundamentals ? 'sec' : 'precio'}.py`);
+      setDownloadMsg(`Archivo descargado: strategy_quantiacs_ml.py (${useFundamentals ? 'Precio + SEC' : 'Solo precio'})`);
     } catch {
-      setDownloadMsg('No se pudo generar el archivo. Usa los enlaces directos abajo.');
+      setDownloadMsg('No se pudo generar el archivo desde la vista previa. Usa tu copia local o descarga el proyecto.');
     } finally {
       setDownloading(false);
+    }
+  };
+
+  const handleDownloadAsset = async (filename: string, mimeType: string) => {
+    setDownloadMsg('');
+    try {
+      const res = await fetch(`/downloads/${filename}`);
+      if (!res.ok) throw new Error('HTTP error');
+      const content = await res.text();
+      const head = content.trimStart().toLowerCase();
+      if (head.startsWith('<!doctype') || head.startsWith('<html')) {
+        setDownloadMsg(`Descarga bloqueada en vista previa: usa la copia local o pega el código de ${filename}.`);
+        return;
+      }
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setDownloadMsg(`Archivo descargado: ${filename}`);
+    } catch {
+      setDownloadMsg(`No se pudo descargar ${filename} desde esta vista.`);
     }
   };
 
@@ -239,6 +372,55 @@ export const MlControlView: React.FC = () => {
             </div>
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-2 border-b border-slate-100">
+            <div>
+              <span className="text-[11px] font-medium text-slate-600 block mb-1">Universo Quantiacs</span>
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setCompetitionType('stocks_nasdaq100')}
+                  className={`flex-1 px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                    competitionType === 'stocks_nasdaq100' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Nasdaq 100
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCompetitionType('stocks_s&p500')}
+                  className={`flex-1 px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                    competitionType === 'stocks_s&p500' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  S&amp;P 500
+                </button>
+              </div>
+            </div>
+            <div>
+              <span className="text-[11px] font-medium text-slate-600 block mb-1">Familia de modelo</span>
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setModelMode('ensemble')}
+                  className={`flex-1 px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                    modelMode === 'ensemble' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Ensamble (3)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModelMode('ridge')}
+                  className={`flex-1 px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                    modelMode === 'ridge' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Solo Ridge
+                </button>
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <label className="block">
               <div className="flex justify-between text-xs mb-1">
@@ -342,14 +524,31 @@ export const MlControlView: React.FC = () => {
               <span className="text-[11px] text-slate-500">El resto ({100 - blendMlPct}%) protege con GMVP (Ledoit-Wolf).</span>
             </label>
 
-            <label className="block sm:col-span-2">
+            <label className="block">
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-slate-700 font-medium">Frecuencia de rebalanceo (v1.2)</span>
+                <span className="font-mono tabular-nums text-slate-900">cada {rebalanceStepDays}d</span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={21}
+                step={1}
+                value={rebalanceStepDays}
+                onChange={(e) => setRebalanceStepDays(Number(e.target.value))}
+                className="w-full accent-teal-700 cursor-pointer"
+              />
+              <span className="text-[11px] text-slate-500">21d = mensual, 5d = semanal. Mantiene pesos sin volver a efectivo.</span>
+            </label>
+
+            <label className="block">
               <div className="flex justify-between text-xs mb-1">
                 <span className="text-slate-700 font-medium">Velocidad de ajuste al cambiar cartera</span>
                 <span className="font-mono tabular-nums text-slate-900">{turnoverSmoothPct}% nuevo / {100 - turnoverSmoothPct}% previo</span>
               </div>
               <input
                 type="range"
-                min={20}
+                min={15}
                 max={100}
                 step={5}
                 value={turnoverSmoothPct}
@@ -369,9 +568,10 @@ export const MlControlView: React.FC = () => {
               Genera una copia exacta con tu configuración actual aplicada en el código.
             </p>
             <div className="mt-4 divide-y divide-slate-100 text-xs">
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Universo</span><span className="font-mono text-slate-900">{competitionType === 'stocks_nasdaq100' ? 'Nasdaq 100' : 'S&P 500'}</span></div>
               <div className="py-2 flex justify-between"><span className="text-slate-600">Datos de entrada</span><span className="font-medium text-slate-900">{useFundamentals ? 'Precio + SEC PIT' : 'Solo precio'}</span></div>
-              <div className="py-2 flex justify-between"><span className="text-slate-600">Modelos del ensamble</span><span className="font-mono text-slate-900">Ridge + GBR + MLP</span></div>
-              <div className="py-2 flex justify-between"><span className="text-slate-600">Horizonte / Embargo</span><span className="font-mono text-slate-900">{horizonDays}d / {horizonDays}d</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Modelo</span><span className="font-mono text-slate-900">{modelMode === 'ridge' ? 'Solo Ridge' : 'Ridge + GBR + MLP'}</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Rebalanceo / Horizonte</span><span className="font-mono text-slate-900">{rebalanceStepDays}d / {horizonDays}d</span></div>
               <div className="py-2 flex justify-between"><span className="text-slate-600">Cartera</span><span className="font-mono text-slate-900">≤{topKCap} · max {uMaxPct}%</span></div>
               <div className="py-2 flex justify-between"><span className="text-slate-600">Mezcla ML / GMVP</span><span className="font-mono text-slate-900">{blendMlPct}% / {100 - blendMlPct}%</span></div>
             </div>
@@ -389,21 +589,37 @@ export const MlControlView: React.FC = () => {
             {downloadMsg && (
               <p className="text-xs text-teal-800 font-medium">{downloadMsg}</p>
             )}
-            <div className="pt-2 border-t border-slate-100 flex flex-col gap-1.5 text-xs">
-              <a
-                href="/downloads/build_panel_pit_m1.py"
-                download="build_panel_pit_m1.py"
+            <div className="pt-2 border-t border-slate-100 flex flex-col items-start gap-1.5 text-xs">
+              <button
+                type="button"
+                onClick={() => handleDownloadAsset('Modulo_9_v1_2_Limpio.ipynb', 'application/x-ipynb+json;charset=utf-8')}
+                className="inline-flex items-center gap-1.5 font-medium text-teal-800 hover:text-teal-900"
+              >
+                <FileCode2 className="w-3.5 h-3.5" />
+                Descargar Notebook M9 v1.2 Limpio (.ipynb)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadAsset('README_GUIA_QUANTIC.md', 'text/markdown;charset=utf-8')}
+                className="inline-flex items-center gap-1.5 text-slate-600 hover:text-teal-800"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                Descargar Guía Completa (.md)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadAsset('build_panel_pit_m1.py', 'text/x-python;charset=utf-8')}
                 className="text-slate-600 hover:text-teal-800 underline underline-offset-2"
               >
                 Descargar build_panel_pit_m1.py (local)
-              </a>
-              <a
-                href="/downloads/entrenar_ml_causal_real.py"
-                download="entrenar_ml_causal_real.py"
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadAsset('entrenar_ml_causal_real.py', 'text/x-python;charset=utf-8')}
                 className="text-slate-600 hover:text-teal-800 underline underline-offset-2"
               >
                 Descargar entrenar_ml_causal_real.py (local)
-              </a>
+              </button>
             </div>
           </div>
         </div>
@@ -439,11 +655,160 @@ export const MlControlView: React.FC = () => {
         </div>
       </div>
 
+      {/* A/B Experiment Comparator */}
+      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">3. Comparador de experimentos A/B</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Parte de tus 4 referencias reales de <strong className="font-medium text-slate-700">M8</strong> y guarda localmente tus corridas reales de Quantiacs (solo precio vs precio + SEC).
+            </p>
+          </div>
+          <button
+            onClick={handleExportExperiments}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md whitespace-nowrap self-start sm:self-auto"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Exportar CSV
+          </button>
+        </div>
+
+        <form onSubmit={handleAddExperiment} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end bg-slate-50 border border-slate-200 rounded-md p-3.5">
+          <label className="block lg:col-span-2">
+            <span className="text-[11px] font-medium text-slate-600 block mb-1">Nombre corrida</span>
+            <input
+              type="text"
+              placeholder="Ej. M9 Precio+SEC"
+              value={expName}
+              onChange={(e) => setExpName(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded focus:border-teal-600 focus:outline-none"
+            />
+          </label>
+          <label className="block">
+            <span className="text-[11px] font-medium text-slate-600 block mb-1">Modo</span>
+            <select
+              value={expMode}
+              onChange={(e) => setExpMode(e.target.value)}
+              className="w-full px-2 py-1.5 text-xs bg-white border border-slate-200 rounded focus:border-teal-600 focus:outline-none"
+            >
+              <option>Solo precio</option>
+              <option>Precio + SEC</option>
+              <option>Local M1–M5</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-[11px] font-medium text-slate-600 block mb-1">Sharpe neto</span>
+            <input
+              type="number"
+              step="0.001"
+              placeholder="0.95"
+              value={expSharpe}
+              onChange={(e) => setExpSharpe(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded font-mono focus:border-teal-600 focus:outline-none"
+            />
+          </label>
+          <label className="block">
+            <span className="text-[11px] font-medium text-slate-600 block mb-1">|Max DD| %</span>
+            <input
+              type="number"
+              step="0.01"
+              placeholder="15.2"
+              value={expMaxDd}
+              onChange={(e) => setExpMaxDd(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded font-mono focus:border-teal-600 focus:outline-none"
+            />
+          </label>
+          <button
+            type="submit"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded transition-colors whitespace-nowrap h-[30px]"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Añadir
+          </button>
+          <label className="block sm:col-span-2 lg:col-span-2">
+            <span className="text-[11px] font-medium text-slate-600 block mb-1">CAGR % (opcional)</span>
+            <input
+              type="number"
+              step="0.01"
+              placeholder="18.4"
+              value={expCagr}
+              onChange={(e) => setExpCagr(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded font-mono focus:border-teal-600 focus:outline-none"
+            />
+          </label>
+          <label className="block sm:col-span-2 lg:col-span-4">
+            <span className="text-[11px] font-medium text-slate-600 block mb-1">Notas (opcional)</span>
+            <input
+              type="text"
+              placeholder="Ej. κ=1.5, U_MAX=8%, blend 55% ML / 45% GMVP"
+              value={expNotes}
+              onChange={(e) => setExpNotes(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded focus:border-teal-600 focus:outline-none"
+            />
+          </label>
+        </form>
+        {expErr && <p className="text-xs text-rose-700 font-medium">{expErr}</p>}
+
+        <div className="h-56 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={allExperiments} margin={{ top: 8, right: 12, left: -10, bottom: 16 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+              <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#475569' }} />
+              <YAxis yAxisId="left" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+              <YAxis yAxisId="right" orientation="right" unit="%" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={{ fontSize: '12px', fontFamily: 'JetBrains Mono, monospace' }} />
+              <Legend wrapperStyle={{ fontSize: '11px' }} />
+              <Bar yAxisId="left" dataKey="sharpe" name="Sharpe Neto" fill="#0f766e" radius={[3, 3, 0, 0]} maxBarSize={36} />
+              <Bar yAxisId="right" dataKey="maxDdPct" name="|Max DD| %" fill="#dc2626" radius={[3, 3, 0, 0]} maxBarSize={36} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+
+        <div className="overflow-x-auto border border-slate-200 rounded-md">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+              <tr>
+                <th className="text-left font-medium px-3 py-2">Corrida</th>
+                <th className="text-left font-medium px-3 py-2">Modo</th>
+                <th className="text-right font-medium px-3 py-2">Sharpe</th>
+                <th className="text-right font-medium px-3 py-2">CAGR</th>
+                <th className="text-right font-medium px-3 py-2">|Max DD|</th>
+                <th className="text-left font-medium px-3 py-2">Notas</th>
+                <th className="text-right font-medium px-3 py-2 w-10"></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {allExperiments.map((r) => (
+                <tr key={r.id} className="hover:bg-slate-50">
+                  <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">{r.name}</td>
+                  <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{r.mode}</td>
+                  <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold text-teal-700">{r.sharpe.toFixed(4)}</td>
+                  <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700">{r.cagrPct.toFixed(2)}%</td>
+                  <td className="px-3 py-2 text-right font-mono tabular-nums text-rose-700">{r.maxDdPct.toFixed(2)}%</td>
+                  <td className="px-3 py-2 text-slate-500">{r.notes}</td>
+                  <td className="px-3 py-2 text-right">
+                    {!r.isBaseline && (
+                      <button
+                        onClick={() => handleRemoveRun(r.id)}
+                        className="text-slate-400 hover:text-rose-600 p-1"
+                        aria-label={`Eliminar ${r.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       {/* CSV Visual Results Inspector */}
       <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">3. Visualiza tus resultados CSV aquí mismo</h2>
+            <h2 className="text-base font-semibold text-slate-900">4. Visualiza tus resultados CSV aquí mismo</h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Cuando tus scripts generen un archivo CSV en tu PC (ej. <span className="font-mono">m1_panel_fundamental_pit.csv</span> o <span className="font-mono">m8_ablaciones_resumen.csv</span>), súbelo aquí para explorarlo con tabla y gráfico.
             </p>
