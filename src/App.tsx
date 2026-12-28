@@ -10,6 +10,7 @@ import {
   Menu,
   X,
   Download,
+  Cpu,
 } from 'lucide-react';
 import { M6_M7_POSITIONS, type ModuleId } from './data/quanticData';
 import { downloadCsv } from './lib/quantMath';
@@ -20,6 +21,7 @@ import { EconometricView } from './components/EconometricView';
 import { PortfolioView } from './components/PortfolioView';
 import { TechnicalView } from './components/TechnicalView';
 import { BacktestView } from './components/BacktestView';
+import { MlControlView } from './components/MlControlView';
 
 interface NavItem {
   id: ModuleId;
@@ -36,6 +38,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'm6', label: 'Portafolio Michaud', tag: 'M6', icon: PieChart },
   { id: 'm7', label: 'Técnico y Costos', tag: 'M7', icon: SlidersHorizontal },
   { id: 'm8', label: 'Backtest Quantiacs', tag: 'M8', icon: BarChart3 },
+  { id: 'm9_ml', label: 'Centro ML', tag: 'M9', icon: Cpu },
 ];
 
 export default function App() {
@@ -73,6 +76,8 @@ export default function App() {
         return <TechnicalView />;
       case 'm8':
         return <BacktestView />;
+      case 'm9_ml':
+        return <MlControlView />;
     }
   };
 

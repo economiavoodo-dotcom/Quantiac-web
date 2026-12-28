@@ -1,0 +1,531 @@
+import React, { useMemo, useState } from 'react';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+} from 'recharts';
+import { Check, Copy, Download, Upload } from 'lucide-react';
+
+interface CsvPreview {
+  filename: string;
+  headers: string[];
+  rows: string[][];
+  numericCols: string[];
+}
+
+function parseSimpleCsv(text: string): { headers: string[]; rows: string[][] } {
+  const lines = text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter((l) => l.trim().length > 0);
+  if (lines.length === 0) return { headers: [], rows: [] };
+
+  const splitLine = (line: string): string[] => {
+    const out: string[] = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === ',' && !inQuotes) {
+        out.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur.trim());
+    return out;
+  };
+
+  const headers = splitLine(lines[0]);
+  const rows = lines.slice(1).map(splitLine);
+  return { headers, rows };
+}
+
+export const MlControlView: React.FC = () => {
+  // Visual configurator for strategy_quantiacs_ml.py
+  const [useFundamentals, setUseFundamentals] = useState(true);
+  const [horizonDays, setHorizonDays] = useState(21);
+  const [trainWindowDays, setTrainWindowDays] = useState(504);
+  const [uMaxPct, setUMaxPct] = useState(8);
+  const [topKCap, setTopKCap] = useState(20);
+  const [kappaCost, setKappaCost] = useState(1.5);
+  const [blendMlPct, setBlendMlPct] = useState(55);
+  const [turnoverSmoothPct, setTurnoverSmoothPct] = useState(65);
+
+  const [downloading, setDownloading] = useState(false);
+  const [downloadMsg, setDownloadMsg] = useState('');
+  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+
+  // CSV visual inspector state
+  const [csvData, setCsvData] = useState<CsvPreview | null>(null);
+  const [selectedMetric, setSelectedMetric] = useState('');
+  const [csvError, setCsvError] = useState('');
+
+  const handleCopy = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCmd(key);
+      setTimeout(() => setCopiedCmd(null), 1600);
+    } catch {
+      setCopiedCmd(null);
+    }
+  };
+
+  const handleDownloadConfiguredScript = async () => {
+    setDownloading(true);
+    setDownloadMsg('');
+    try {
+      const res = await fetch('/downloads/strategy_quantiacs_ml.py');
+      if (!res.ok) throw new Error('No se pudo cargar la plantilla.');
+      let src = await res.text();
+
+      const replacements: Array<[RegExp, string]> = [
+        [/^USE_FUNDAMENTALS\s*=\s*.+$/m, `USE_FUNDAMENTALS = ${useFundamentals ? 'True' : 'False'}     # Configurado desde Centro ML`],
+        [/^HORIZON_DAYS\s*=\s*.+$/m, `HORIZON_DAYS = ${horizonDays}           # Horizonte de predicción (sesiones)`],
+        [/^TRAIN_WINDOW_DAYS\s*=\s*.+$/m, `TRAIN_WINDOW_DAYS = ${trainWindowDays}     # Ventana móvil de entrenamiento`],
+        [/^U_MAX\s*=\s*.+$/m, `U_MAX = ${(uMaxPct / 100).toFixed(3)}               # Tope máximo por activo`],
+        [/^TOP_K_CAP\s*=\s*.+$/m, `TOP_K_CAP = ${topKCap}              # Máximo de posiciones activas`],
+        [/^KAPPA_COST\s*=\s*.+$/m, `KAPPA_COST = ${kappaCost.toFixed(1)}            # Multiplicador de fricción 4% * ATR(14) / P`],
+        [/^SIGNAL_BLEND_GMVP\s*=\s*.+$/m, `SIGNAL_BLEND_GMVP = ${(blendMlPct / 100).toFixed(2)}    # Peso de señal ML vs GMVP`],
+        [/^TURNOVER_SMOOTH\s*=\s*.+$/m, `TURNOVER_SMOOTH = ${(turnoverSmoothPct / 100).toFixed(2)}      # Suavizado respecto al día previo`],
+      ];
+
+      for (const [pattern, replacement] of replacements) {
+        src = src.replace(pattern, replacement);
+      }
+
+      const blob = new Blob([src], { type: 'text/x-python;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `strategy_quantiacs_ml_${useFundamentals ? 'sec' : 'precio'}.py`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setDownloadMsg(`Archivo descargado: strategy_quantiacs_ml_${useFundamentals ? 'sec' : 'precio'}.py`);
+    } catch {
+      setDownloadMsg('No se pudo generar el archivo. Usa los enlaces directos abajo.');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCsvError('');
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const text = String(reader.result ?? '');
+        const parsed = parseSimpleCsv(text);
+        if (parsed.headers.length === 0 || parsed.rows.length === 0) {
+          setCsvError('El archivo no contiene filas válidas.');
+          return;
+        }
+        const numericCols = parsed.headers.filter((_, colIdx) => {
+          const sample = parsed.rows.slice(0, 30);
+          const numCount = sample.filter((r) => {
+            const v = Number(r[colIdx]);
+            return r[colIdx] !== '' && Number.isFinite(v);
+          }).length;
+          return numCount >= Math.max(1, sample.length * 0.6);
+        });
+        setCsvData({
+          filename: file.name,
+          headers: parsed.headers,
+          rows: parsed.rows,
+          numericCols,
+        });
+        setSelectedMetric(numericCols[0] ?? '');
+      } catch {
+        setCsvError('No se pudo leer este CSV. Verifica que esté separado por comas.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const chartData = useMemo(() => {
+    if (!csvData || !selectedMetric) return [];
+    const colIdx = csvData.headers.indexOf(selectedMetric);
+    const labelIdx = csvData.headers.findIndex((h) =>
+      ['ticker', 'asset', 'estrategia', 'strategy', 'date'].includes(h.toLowerCase()),
+    );
+    const useLabelIdx = labelIdx >= 0 ? labelIdx : 0;
+    if (colIdx < 0) return [];
+    return csvData.rows
+      .slice(0, 20)
+      .map((r, i) => ({
+        label: (r[useLabelIdx] || `F${i + 1}`).slice(0, 14),
+        value: Number(r[colIdx]),
+      }))
+      .filter((d) => Number.isFinite(d.value));
+  }, [csvData, selectedMetric]);
+
+  const commands = [
+    {
+      key: 'pit',
+      title: 'Paso 1 — Crear historial contable desde tu M1 (en una celda de Jupyter)',
+      cmd: '!python build_panel_pit_m1.py',
+      note: 'Usa los informes companyfacts.json que ya descargaste; no vuelve a bajar nada de internet.',
+    },
+    {
+      key: 'ablation',
+      title: 'Paso 2 — Comparar los modelos ML en tu PC (en una celda de Jupyter)',
+      cmd: '!python entrenar_ml_causal_real.py',
+      note: 'Muestra en pantalla el Sharpe, CAGR y caída máxima de Ridge, GBR, MLP y el ensamble.',
+    },
+    {
+      key: 'qnt',
+      title: 'Paso 3 — Correr en Quantiacs Cloud (en el notebook de tu competencia)',
+      cmd: '!python strategy_quantiacs_ml.py',
+      note: 'También puedes copiar y pegar el contenido del archivo dentro de una celda del notebook de Quantiacs.',
+    },
+  ];
+
+  return (
+    <div className="space-y-8">
+      <div className="border-b border-slate-200 pb-5">
+        <p className="text-xs font-medium text-teal-700 mb-1">Módulo 9 · Configurador visual sin código</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+          Centro de Control de Machine Learning
+        </h1>
+        <p className="text-sm text-slate-600 mt-1 max-w-3xl">
+          Ajusta las reglas de tu modelo de ML de forma visual, descarga el archivo listo para ejecutar en Jupyter o Quantiacs,
+          y sube tus archivos CSV de resultados para ver gráficos sin escribir código.
+        </p>
+      </div>
+
+      {/* Visual Configurator */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-5 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">1. Configura tu modelo ML</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Cada ajuste modifica automáticamente el archivo <span className="font-mono">strategy_quantiacs_ml.py</span> que descargas.
+              </p>
+            </div>
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <button
+                onClick={() => setUseFundamentals(false)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                  !useFundamentals ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Solo precio
+              </button>
+              <button
+                onClick={() => setUseFundamentals(true)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                  useFundamentals ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Precio + SEC
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <label className="block">
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-slate-700 font-medium">Horizonte de predicción (días)</span>
+                <span className="font-mono tabular-nums text-slate-900">{horizonDays}d</span>
+              </div>
+              <input
+                type="range"
+                min={5}
+                max={42}
+                step={1}
+                value={horizonDays}
+                onChange={(e) => setHorizonDays(Number(e.target.value))}
+                className="w-full accent-teal-700 cursor-pointer"
+              />
+              <span className="text-[11px] text-slate-500">21 días equivale a 1 mes bursátil.</span>
+            </label>
+
+            <label className="block">
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-slate-700 font-medium">Memoria de entrenamiento (días)</span>
+                <span className="font-mono tabular-nums text-slate-900">{trainWindowDays}d</span>
+              </div>
+              <input
+                type="range"
+                min={252}
+                max={756}
+                step={21}
+                value={trainWindowDays}
+                onChange={(e) => setTrainWindowDays(Number(e.target.value))}
+                className="w-full accent-teal-700 cursor-pointer"
+              />
+              <span className="text-[11px] text-slate-500">504 días son ~2 años recientes de mercado.</span>
+            </label>
+
+            <label className="block">
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-slate-700 font-medium">Peso máximo por empresa</span>
+                <span className="font-mono tabular-nums text-slate-900">{uMaxPct}%</span>
+              </div>
+              <input
+                type="range"
+                min={4}
+                max={15}
+                step={1}
+                value={uMaxPct}
+                onChange={(e) => setUMaxPct(Number(e.target.value))}
+                className="w-full accent-teal-700 cursor-pointer"
+              />
+              <span className="text-[11px] text-slate-500">Evita concentrar demasiado en una sola acción.</span>
+            </label>
+
+            <label className="block">
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-slate-700 font-medium">Máximo de empresas en cartera</span>
+                <span className="font-mono tabular-nums text-slate-900">{topKCap}</span>
+              </div>
+              <input
+                type="range"
+                min={8}
+                max={40}
+                step={2}
+                value={topKCap}
+                onChange={(e) => setTopKCap(Number(e.target.value))}
+                className="w-full accent-teal-700 cursor-pointer"
+              />
+              <span className="text-[11px] text-slate-500">Más empresas = mayor diversificación.</span>
+            </label>
+
+            <label className="block">
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-slate-700 font-medium">Exigencia frente a comisiones (κ)</span>
+                <span className="font-mono tabular-nums text-slate-900">{kappaCost.toFixed(1)}×</span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={3.0}
+                step={0.1}
+                value={kappaCost}
+                onChange={(e) => setKappaCost(Number(e.target.value))}
+                className="w-full accent-teal-700 cursor-pointer"
+              />
+              <span className="text-[11px] text-slate-500">Solo entra si la señal supera κ × (4% ATR).</span>
+            </label>
+
+            <label className="block">
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-slate-700 font-medium">Peso del ML vs mínima volatilidad</span>
+                <span className="font-mono tabular-nums text-slate-900">{blendMlPct}% ML</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={blendMlPct}
+                onChange={(e) => setBlendMlPct(Number(e.target.value))}
+                className="w-full accent-teal-700 cursor-pointer"
+              />
+              <span className="text-[11px] text-slate-500">El resto ({100 - blendMlPct}%) protege con GMVP (Ledoit-Wolf).</span>
+            </label>
+
+            <label className="block sm:col-span-2">
+              <div className="flex justify-between text-xs mb-1">
+                <span className="text-slate-700 font-medium">Velocidad de ajuste al cambiar cartera</span>
+                <span className="font-mono tabular-nums text-slate-900">{turnoverSmoothPct}% nuevo / {100 - turnoverSmoothPct}% previo</span>
+              </div>
+              <input
+                type="range"
+                min={20}
+                max={100}
+                step={5}
+                value={turnoverSmoothPct}
+                onChange={(e) => setTurnoverSmoothPct(Number(e.target.value))}
+                className="w-full accent-teal-700 cursor-pointer"
+              />
+              <span className="text-[11px] text-slate-500">Valores más bajos reducen rotación y costos en Quantiacs.</span>
+            </label>
+          </div>
+        </div>
+
+        {/* Download Summary Panel */}
+        <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between space-y-5">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Tu archivo listo</h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Genera una copia exacta con tu configuración actual aplicada en el código.
+            </p>
+            <div className="mt-4 divide-y divide-slate-100 text-xs">
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Datos de entrada</span><span className="font-medium text-slate-900">{useFundamentals ? 'Precio + SEC PIT' : 'Solo precio'}</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Modelos del ensamble</span><span className="font-mono text-slate-900">Ridge + GBR + MLP</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Horizonte / Embargo</span><span className="font-mono text-slate-900">{horizonDays}d / {horizonDays}d</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Cartera</span><span className="font-mono text-slate-900">≤{topKCap} · max {uMaxPct}%</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Mezcla ML / GMVP</span><span className="font-mono text-slate-900">{blendMlPct}% / {100 - blendMlPct}%</span></div>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            <button
+              onClick={handleDownloadConfiguredScript}
+              disabled={downloading}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors disabled:opacity-60"
+            >
+              <Download className="w-4 h-4" />
+              {downloading ? 'Generando...' : 'Descargar ML personalizado'}
+            </button>
+            {downloadMsg && (
+              <p className="text-xs text-teal-800 font-medium">{downloadMsg}</p>
+            )}
+            <div className="pt-2 border-t border-slate-100 flex flex-col gap-1.5 text-xs">
+              <a
+                href="/downloads/build_panel_pit_m1.py"
+                download="build_panel_pit_m1.py"
+                className="text-slate-600 hover:text-teal-800 underline underline-offset-2"
+              >
+                Descargar build_panel_pit_m1.py (local)
+              </a>
+              <a
+                href="/downloads/entrenar_ml_causal_real.py"
+                download="entrenar_ml_causal_real.py"
+                className="text-slate-600 hover:text-teal-800 underline underline-offset-2"
+              >
+                Descargar entrenar_ml_causal_real.py (local)
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* How to run (zero jargon) */}
+      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">2. Cómo ejecutarlo sin saber programar</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Coloca el archivo descargado en la misma carpeta que tus notebooks (`.ipynb`). Abre un notebook nuevo en Jupyter, pega una sola línea y pulsa <strong className="text-slate-700">Shift + Enter</strong>.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {commands.map((item) => (
+            <div key={item.key} className="border border-slate-200 rounded-md p-4 flex flex-col justify-between bg-slate-50">
+              <div>
+                <div className="text-xs font-semibold text-slate-800">{item.title}</div>
+                <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">{item.note}</p>
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-2 bg-slate-900 text-slate-100 rounded px-3 py-2">
+                <code className="text-[11px] font-mono truncate">{item.cmd}</code>
+                <button
+                  onClick={() => handleCopy(item.key, item.cmd)}
+                  className="text-slate-300 hover:text-white shrink-0"
+                  aria-label="Copiar comando"
+                >
+                  {copiedCmd === item.key ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* CSV Visual Results Inspector */}
+      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">3. Visualiza tus resultados CSV aquí mismo</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Cuando tus scripts generen un archivo CSV en tu PC (ej. <span className="font-mono">m1_panel_fundamental_pit.csv</span> o <span className="font-mono">m8_ablaciones_resumen.csv</span>), súbelo aquí para explorarlo con tabla y gráfico.
+            </p>
+          </div>
+          <label className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto">
+            <Upload className="w-3.5 h-3.5" />
+            Subir archivo CSV
+            <input type="file" accept=".csv,text/csv" onChange={handleFileUpload} className="hidden" />
+          </label>
+        </div>
+
+        {csvError && <p className="text-xs text-rose-700 font-medium">{csvError}</p>}
+
+        {!csvData ? (
+          <div className="border border-dashed border-slate-300 rounded-md py-10 px-4 text-center text-xs text-slate-500">
+            Tus archivos nunca salen de tu navegador (se procesan localmente en tu pantalla).
+          </div>
+        ) : (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span className="text-slate-600">
+                Archivo: <strong className="font-mono text-slate-900">{csvData.filename}</strong> · {csvData.rows.length} filas · {csvData.headers.length} columnas
+              </span>
+              {csvData.numericCols.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="text-slate-500">Graficar columna:</span>
+                  <select
+                    value={selectedMetric}
+                    onChange={(e) => setSelectedMetric(e.target.value)}
+                    className="px-2.5 py-1 border border-slate-200 rounded text-xs font-mono text-slate-900 bg-white"
+                  >
+                    {csvData.numericCols.map((col) => (
+                      <option key={col} value={col}>
+                        {col}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {chartData.length > 0 && (
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartData} margin={{ top: 8, right: 12, left: -8, bottom: 24 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#475569' }} angle={-25} textAnchor="end" interval={0} />
+                    <YAxis tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
+                    <Tooltip contentStyle={{ fontSize: '12px', fontFamily: 'JetBrains Mono, monospace' }} />
+                    <Bar dataKey="value" name={selectedMetric} fill="#0f766e" radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+
+            <div className="overflow-x-auto border border-slate-200 rounded-md">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                  <tr>
+                    {csvData.headers.slice(0, 10).map((h) => (
+                      <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {csvData.rows.slice(0, 12).map((row, ri) => (
+                    <tr key={ri} className="hover:bg-slate-50">
+                      {csvData.headers.slice(0, 10).map((_, ci) => (
+                        <td key={ci} className="px-3 py-2 font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                          {row[ci] ?? ''}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

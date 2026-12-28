@@ -106,6 +106,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onSelectModule }) =>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            onClick={() => onSelectModule('m9_ml')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors whitespace-nowrap"
+          >
+            Configurar en Centro ML
+          </button>
           <a
             href="/downloads/strategy_quantiacs_ml.py"
             download="strategy_quantiacs_ml.py"
@@ -119,6 +125,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onSelectModule }) =>
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors whitespace-nowrap"
           >
             Descargar entrenar_ml_causal_real.py
+          </a>
+          <a
+            href="/downloads/build_panel_pit_m1.py"
+            download="build_panel_pit_m1.py"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors whitespace-nowrap"
+          >
+            Descargar build_panel_pit_m1.py
           </a>
         </div>
       </div>

@@ -62,10 +62,18 @@ try:
 except ImportError:
     HAS_QNT = False
 
+try:
+    import qnt.data.secgov_fundamental as qnfund
+    HAS_QNT_FUND = True
+except ImportError:
+    qnfund = None
+    HAS_QNT_FUND = False
+
 
 # =============================================================================
 # HIPERPARÁMETROS CENTRALES (TRANSPARENTES Y SIN SOBREAJUSTE)
 # =============================================================================
+USE_FUNDAMENTALS = True     # True = Precio + SEC PIT (M1-M4); False = Solo precio (para ablación A/B)
 HORIZON_DAYS = 21           # Horizonte de predicción (1 mes bursátil)
 MIN_TRAIN_DATES = 180       # Mínimo de fechas válidas antes de entrenar
 PURGE_DAYS = HORIZON_DAYS   # Embargo estricto entre train y val
@@ -181,13 +189,88 @@ def build_feature_panels(data) -> tuple[dict[str, pd.DataFrame], pd.DataFrame, p
         "m7_rsi14_centered": (rsi14 - 50.0) / 25.0,
     }
 
+    # Fundamentales point-in-time nativos de Quantiacs (SEC EDGAR alineados por filed_date)
+    if USE_FUNDAMENTALS and HAS_QNT_FUND and HAS_XARRAY and hasattr(data, "sel"):
+        sec_feats = _load_sec_fundamentals_pit(data, close)
+        raw_features.update(sec_feats)
+
     # Enmascarar activos ilíquidos y normalizar transversalmente en cada fecha t
     features_z: dict[str, pd.DataFrame] = {}
     for name, df in raw_features.items():
         clean = df.replace([np.inf, -np.inf], np.nan).where(liquid)
-        features_z[name] = _cs_zscore(clean, clip=3.0)
+        z = _cs_zscore(clean, clip=3.0)
+        # Para fundamentales (que pueden faltar en bancos o reportes retrasados),
+        # imputar 0.0 (neutral transversal) para no perder activos del universo.
+        if name.startswith("sec_"):
+            z = z.fillna(0.0).where(liquid)
+        features_z[name] = z
 
     return features_z, close, atr14_pct, liquid
+
+
+def _load_sec_fundamentals_pit(data, close: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """
+    Carga indicadores SEC point-in-time oficiales de Quantiacs (qnt.data.secgov_fundamental)
+    y calcula ratios fundamentales alineados a la fecha real de publicación (sin look-ahead).
+    """
+    out: dict[str, pd.DataFrame] = {}
+    if not HAS_QNT_FUND or qnfund is None:
+        return out
+    try:
+        available = set(qnfund.get_standard_indicator_names())
+        wanted = [
+            "assets",
+            "liabilities",
+            "equity",
+            "net_income",
+            "operating_income",
+            "total_revenue",
+            "sales",
+            "revenues",
+            "operating_cash_flow",
+            "cash_flow_from_operating_activities",
+        ]
+        chosen = [name for name in wanted if name in available]
+        if not chosen:
+            return out
+
+        ind = qnfund.load_indicators_for(data, indicator_names=chosen)
+
+        def _get(names: list[str]) -> pd.DataFrame | None:
+            for nm in names:
+                if nm in ind.coords["field"].values:
+                    df = ind.sel(field=nm).to_pandas().astype(float)
+                    return df.reindex(index=close.index, columns=close.columns).ffill()
+            return None
+
+        assets = _get(["assets"])
+        liab = _get(["liabilities"])
+        equity = _get(["equity"])
+        net_inc = _get(["net_income"])
+        op_inc = _get(["operating_income"])
+        rev = _get(["total_revenue", "revenues", "sales"])
+        ocf = _get(["operating_cash_flow", "cash_flow_from_operating_activities"])
+
+        if net_inc is not None and equity is not None:
+            out["sec_roe"] = net_inc / equity.where(equity > 0)
+        if net_inc is not None and assets is not None:
+            out["sec_roa"] = net_inc / assets.where(assets > 0)
+        if op_inc is not None and rev is not None:
+            out["sec_op_margin"] = op_inc / rev.where(rev > 0)
+        if net_inc is not None and rev is not None:
+            out["sec_net_margin"] = net_inc / rev.where(rev > 0)
+        if liab is not None and assets is not None:
+            out["sec_leverage"] = liab / assets.where(assets > 0)
+        if ocf is not None and assets is not None:
+            out["sec_ocf_to_assets"] = ocf / assets.where(assets > 0)
+        if rev is not None:
+            out["sec_rev_growth_yoy"] = rev / rev.shift(252).where(rev.shift(252) > 0) - 1.0
+        if op_inc is not None:
+            out["sec_ebit_growth_yoy"] = op_inc / op_inc.shift(252).where(op_inc.shift(252) > 0) - 1.0
+    except Exception:
+        # Si la competencia o entorno no expone secgov_fundamental, opera solo con precio/riesgo
+        return {}
+    return out
 
 
 # =============================================================================
@@ -494,7 +577,11 @@ def predict(models, data):
             continue
 
         if models.get("ready", False):
-            mat_t = np.column_stack([features_z[f].iloc[t_idx].values for f in feat_names])
+            cols_t = [
+                features_z[f].iloc[t_idx].values if f in features_z else np.zeros(n_assets, dtype=float)
+                for f in feat_names
+            ]
+            mat_t = np.column_stack(cols_t)
             mu_ml = np.full(n_assets, np.nan, dtype=float)
             ok = np.all(np.isfinite(mat_t), axis=1)
             if np.any(ok):
@@ -532,7 +619,7 @@ if __name__ == "__main__":
             retrain_interval_after_submit=21,
             predict_each_day=False,
             competition_type="stocks_nasdaq100",
-            lookback_period=COV_LOOKBACK + 65,
+            lookback_period=400,
             start_date="2018-01-01",
             build_plots=True,
         )
