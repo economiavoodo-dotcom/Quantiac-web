@@ -73,6 +73,7 @@ except ImportError:
 # =============================================================================
 # HIPERPARÁMETROS CENTRALES (TRANSPARENTES Y SIN SOBREAJUSTE)
 # =============================================================================
+RUN_VERSION = "v1.3"
 COMPETITION_TYPE = "stocks_nasdaq100"  # "stocks_nasdaq100" o "stocks_s&p500"
 MODEL_MODE = "ensemble"     # "ensemble" (Ridge+GBR+MLP OOF) o "ridge" (lineal estable, rápido)
 USE_FUNDAMENTALS = True     # True = Precio + SEC PIT (M1-M4); False = Solo precio (para ablación A/B)
@@ -86,8 +87,12 @@ COV_LOOKBACK = 126          # Ventana causal para covarianza Ledoit-Wolf
 U_MAX = 0.08                # Tope máximo por activo (8%)
 TOP_K_CAP = 25              # Máximo de posiciones activas (mayor diversificación)
 KAPPA_COST = 0.5            # Multiplicador de fricción 4% * ATR(14) / P
-SIGNAL_BLEND_GMVP = 0.35    # Peso de señal ML vs GMVP (35% ML / 65% GMVP defensivo)
-TURNOVER_SMOOTH = 0.35      # Fracción de cartera nueva en cada rebalanceo (35% nueva / 65% previa)
+ALLOC_MODE = "max_sharpe_mv"  # "max_sharpe_mv" (v1.3), "blend_gmvp" (v1.2) o "top_k_eq" (local)
+RISK_AVERSION = 3.0         # γ en max μ'w - (γ/2)w'Σw - costo*|w-w_prev| (mayor = más defensivo)
+TURNOVER_PENALTY = 1.5      # Multiplicador del costo real 4%*ATR/P dentro del optimizador MV
+IC_SCALE = 0.25             # Contracción Grinold-Kahn: E[r_21d] = IC_SCALE * σ_21d * score_ML
+SIGNAL_BLEND_GMVP = 0.35    # Solo en mode="blend_gmvp": peso señal ML vs GMVP
+TURNOVER_SMOOTH = 0.35      # Fracción de cartera nueva en cada rebalanceo (0.35 = 35% nueva / 65% previa)
 REBALANCE_STEP_DAYS = 21    # Cada cuántos días hábiles rebalancear (1=diario, 5=semanal, 21=mensual)
 PREDICT_LAST_ONLY = False   # False = obligatorio en backtest_ml para no dejar días en efectivo
 RANDOM_SEED = 42
@@ -507,6 +512,51 @@ def _proj_boxed_simplex(v: np.ndarray, ub: float, target_sum: float = 1.0) -> np
     return np.clip(v - 0.5 * (lo + hi), 0.0, ub)
 
 
+def _solve_mv_turnover_simplex(
+    mu_h: np.ndarray,
+    Sigma_h: np.ndarray,
+    cost_vec: np.ndarray,
+    w_prev_sel: np.ndarray,
+    w_init: np.ndarray,
+    ub: float,
+    risk_aversion: float = 3.0,
+    max_iter: int = 100,
+) -> np.ndarray:
+    """
+    Resuelve el problema convexo de utilidad media-varianza (proxy Máximo Sharpe)
+    con fricción real ATR aproximada mediante pseudo-Huber suave en el simplex acotado:
+        min_w  0.5 * γ * w' Σ w  -  μ' w  +  Σ_i c_i * sqrt((w_i - w_prev_i)^2 + ε^2)
+        s.a.   0 <= w_i <= ub,   Σ w_i = 1
+    Usa gradiente proyectado acelerado (FISTA) con constante de Lipschitz exacta.
+    """
+    n = len(mu_h)
+    gamma = max(float(risk_aversion), 0.1)
+    eps = 0.005
+    trace_avg = float(np.trace(Sigma_h)) / max(n, 1)
+    Sigma_reg = Sigma_h + np.eye(n) * (1e-4 * max(trace_avg, 1e-8))
+    eig_max = float(np.max(np.linalg.eigvalsh(Sigma_reg)))
+    L = max(gamma * eig_max + float(np.max(cost_vec)) / eps, 1e-5)
+    step = 1.0 / L
+
+    w = _proj_boxed_simplex(w_init.copy(), ub=ub, target_sum=1.0)
+    z = w.copy()
+    t_fista = 1.0
+
+    for _ in range(max_iter):
+        diff = z - w_prev_sel
+        grad = gamma * (Sigma_reg @ z) - mu_h + cost_vec * (diff / np.sqrt(diff * diff + eps * eps))
+        w_next = _proj_boxed_simplex(z - step * grad, ub=ub, target_sum=1.0)
+        if float(np.max(np.abs(w_next - w))) < 1e-6:
+            w = w_next
+            break
+        t_next = 0.5 * (1.0 + np.sqrt(1.0 + 4.0 * t_fista * t_fista))
+        z = w_next + ((t_fista - 1.0) / t_next) * (w_next - w)
+        w = w_next
+        t_fista = t_next
+
+    return w
+
+
 def _allocate_m6_m7(
     mu_ml: np.ndarray,
     close_win: np.ndarray,
@@ -514,7 +564,7 @@ def _allocate_m6_m7(
     liquid_mask: np.ndarray,
     w_prev: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Combina señal mu_ML con GMVP (Ledoit-Wolf), topes M6 y compuerta 4% ATR (M7)."""
+    """Asigna pesos con Ledoit-Wolf (M6) y compuerta/fricción 4% ATR (M7) según ALLOC_MODE."""
     n_all = len(mu_ml)
     w_out = np.zeros(n_all, dtype=float)
 
@@ -528,8 +578,7 @@ def _allocate_m6_m7(
     # Compuerta M7: filtrar activos cuya señal no supera fricción estimada relativa
     mu_sub = mu_ml[idx]
     atr_sub = np.maximum(atr_pct[idx], 1e-4)
-    # Normalizamos mu_sub a escala aproximada de retorno mensual para comparar vs 4%*ATR
-    expected_ret_21d = np.clip(mu_sub * atr_sub * np.sqrt(HORIZON_DAYS) * 0.25, -0.5, 0.5)
+    expected_ret_21d = np.clip(mu_sub * atr_sub * np.sqrt(HORIZON_DAYS) * IC_SCALE, -0.5, 0.5)
     friction_cost = 0.04 * atr_sub
 
     # Preselección top-K con señal positiva que supera la compuerta de costo
@@ -537,44 +586,67 @@ def _allocate_m6_m7(
     pos_order = np.argsort(score_net)[::-1]
     keep_local = [k for k in pos_order[:TOP_K_CAP] if score_net[k] > 0.0]
 
-    # Fallback defensivo si ningún activo supera la compuerta: GMVP sobre top liquidez/estabilidad
+    fallback_gmvp = False
     if len(keep_local) < 5:
         keep_local = list(np.argsort(atr_sub)[: min(TOP_K_CAP, len(idx))])
-        blend = 0.0  # 100% GMVP
-    else:
-        blend = SIGNAL_BLEND_GMVP
+        fallback_gmvp = True
 
     sel_idx = idx[keep_local]
-    prices_sel = close_win[:, sel_idx]
-    rets_sel = np.diff(np.log(prices_sel), axis=0)
-    Sigma = _ledoit_wolf_const_corr(rets_sel)
-
-    # GMVP real
-    ones = np.ones(len(sel_idx), dtype=float)
-    try:
-        Sinv = np.linalg.inv(Sigma)
-    except np.linalg.LinAlgError:
-        Sinv = np.linalg.pinv(Sigma)
-    w_gmv = np.maximum(Sinv @ ones, 0.0)
-    if float(np.sum(w_gmv)) > 1e-8:
-        w_gmv = w_gmv / np.sum(w_gmv)
-    else:
-        w_gmv = ones / len(sel_idx)
-
-    # Vector de señal ML normalizado a long-only simplex
-    mu_pos = np.maximum(mu_ml[sel_idx], 0.0)
-    if float(np.sum(mu_pos)) > 1e-8:
-        w_ml = mu_pos / np.sum(mu_pos)
-    else:
-        w_ml = w_gmv.copy()
-
-    w_raw = blend * w_ml + (1.0 - blend) * w_gmv
     ub = max(U_MAX, 1.0 / max(len(sel_idx), 1) + 1e-4)
-    w_sel = _proj_boxed_simplex(w_raw, ub=ub, target_sum=1.0)
+    ones = np.ones(len(sel_idx), dtype=float)
+
+    if ALLOC_MODE == "top_k_eq" and not fallback_gmvp:
+        w_sel = _proj_boxed_simplex(ones / len(sel_idx), ub=ub, target_sum=1.0)
+    else:
+        prices_sel = close_win[:, sel_idx]
+        rets_sel = np.diff(np.log(prices_sel), axis=0)
+        Sigma = _ledoit_wolf_const_corr(rets_sel)
+
+        # GMVP real (punto de partida estable y respaldo defensivo)
+        try:
+            Sinv = np.linalg.inv(Sigma)
+        except np.linalg.LinAlgError:
+            Sinv = np.linalg.pinv(Sigma)
+        w_gmv = np.maximum(Sinv @ ones, 0.0)
+        w_gmv = w_gmv / np.sum(w_gmv) if float(np.sum(w_gmv)) > 1e-8 else ones / len(sel_idx)
+
+        if fallback_gmvp:
+            w_sel = _proj_boxed_simplex(w_gmv, ub=ub, target_sum=1.0)
+        elif ALLOC_MODE == "max_sharpe_mv":
+            # Escala mensual consistente entre μ (Grinold-Kahn: IC * σ_21d * z) y Σ_21d
+            Sigma_h = Sigma * float(HORIZON_DAYS)
+            sigma_h = np.sqrt(np.maximum(np.diag(Sigma_h), 1e-8))
+            mu_raw = mu_ml[sel_idx]
+            mu_std = float(np.std(mu_raw))
+            mu_z = np.clip((mu_raw - float(np.mean(mu_raw))) / max(mu_std, 1e-6), -3.0, 3.0) if mu_std > 1e-6 else np.zeros_like(mu_raw)
+            # Inclinación positiva conservadora preservando el ranking de mu_ML
+            mu_h = np.clip((0.5 * np.maximum(mu_raw, 0.0) + 0.5 * mu_z) * sigma_h * IC_SCALE, -0.25, 0.25)
+            if w_prev is not None and len(w_prev) == n_all and float(np.sum(np.abs(w_prev))) > 0.5:
+                w_prev_sel = np.maximum(w_prev[sel_idx], 0.0)
+                cost_vec = float(TURNOVER_PENALTY) * (0.04 * np.maximum(atr_pct[sel_idx], 1e-4))
+            else:
+                w_prev_sel = w_gmv.copy()
+                cost_vec = np.zeros(len(sel_idx), dtype=float)
+            w_sel = _solve_mv_turnover_simplex(
+                mu_h=mu_h,
+                Sigma_h=Sigma_h,
+                cost_vec=cost_vec,
+                w_prev_sel=w_prev_sel,
+                w_init=w_gmv,
+                ub=ub,
+                risk_aversion=RISK_AVERSION,
+            )
+        else:
+            # Modo clásico v1.2: mezcla lineal entre señal ML normalizada y GMVP
+            mu_pos = np.maximum(mu_ml[sel_idx], 0.0)
+            w_ml = mu_pos / np.sum(mu_pos) if float(np.sum(mu_pos)) > 1e-8 else w_gmv.copy()
+            w_raw = SIGNAL_BLEND_GMVP * w_ml + (1.0 - SIGNAL_BLEND_GMVP) * w_gmv
+            w_sel = _proj_boxed_simplex(w_raw, ub=ub, target_sum=1.0)
+
     w_out[sel_idx] = w_sel
 
     # Suavizado de turnover respecto al estado anterior (si existe)
-    if w_prev is not None and len(w_prev) == n_all and float(np.sum(np.abs(w_prev))) > 0.5:
+    if TURNOVER_SMOOTH < 0.999 and w_prev is not None and len(w_prev) == n_all and float(np.sum(np.abs(w_prev))) > 0.5:
         w_blend = (1.0 - TURNOVER_SMOOTH) * w_prev + TURNOVER_SMOOTH * w_out
         w_blend = np.where(liquid_mask, np.maximum(w_blend, 0.0), 0.0)
         s_b = float(np.sum(w_blend))
@@ -743,7 +815,7 @@ def predict(models, data):
 # =============================================================================
 if __name__ == "__main__":
     if HAS_QNT:
-        print(f"[+] Ejecutando qnt.backtester.backtest_ml ({COMPETITION_TYPE}, modo={MODEL_MODE}, paso={REBALANCE_STEP_DAYS}d)...")
+        print(f"[+] Ejecutando qnt.backtester.backtest_ml ({RUN_VERSION}, {COMPETITION_TYPE}, modo={MODEL_MODE}, alloc={ALLOC_MODE}, paso={REBALANCE_STEP_DAYS}d)...")
         weights = qnbt.backtest_ml(
             train=train,
             predict=predict,

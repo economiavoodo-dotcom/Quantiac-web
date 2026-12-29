@@ -17,6 +17,7 @@ import {
   QUANTIACS_ADAPTER_SNIPPET,
 } from '../data/quanticData';
 import { downloadCsv } from '../lib/quantMath';
+import { downloadProjectAsset } from '../lib/downloadAssets';
 
 export const BacktestView: React.FC = () => {
   const [copied, setCopied] = useState(false);
@@ -97,30 +98,30 @@ export const BacktestView: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <a
-            href="/downloads/strategy_quantiacs_ml.py"
-            download="strategy_quantiacs_ml.py"
+          <button
+            type="button"
+            onClick={() => downloadProjectAsset('strategy_quantiacs_ml.py')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             strategy_quantiacs_ml.py
-          </a>
-          <a
-            href="/downloads/entrenar_ml_causal_real.py"
-            download="entrenar_ml_causal_real.py"
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadProjectAsset('entrenar_ml_causal_real.py')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             entrenar_ml_causal_real.py
-          </a>
-          <a
-            href="/downloads/build_panel_pit_m1.py"
-            download="build_panel_pit_m1.py"
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadProjectAsset('build_panel_pit_m1.py')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             build_panel_pit_m1.py
-          </a>
+          </button>
         </div>
       </div>
 

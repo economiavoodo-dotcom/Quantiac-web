@@ -12,6 +12,12 @@ import {
 import { BookOpen, Check, Copy, Download, FileCode2, Plus, Trash2, Upload } from 'lucide-react';
 import { M8_ABLATIONS } from '../data/quanticData';
 import { downloadCsv } from '../lib/quantMath';
+import {
+  ASSET_CONTENTS,
+  downloadProjectAsset,
+  triggerTextDownload,
+  type DownloadAssetKey,
+} from '../lib/downloadAssets';
 
 interface ExperimentEntry {
   id: string;
@@ -36,6 +42,142 @@ const M8_BASELINES: ExperimentEntry[] = M8_ABLATIONS.map((a) => ({
   notes: `Snapshot real M8 · Costo ${a.costAnnualBps.toFixed(1)} bps/año`,
   isBaseline: true,
 }));
+
+interface PastM9Run extends ExperimentEntry {
+  sig?: string;
+}
+
+const M9_HISTORIAL_REAL: PastM9Run[] = [
+  {
+    id: 'm9_v10_precio',
+    name: 'M9_v10_SOLO_PRECIO',
+    mode: 'Solo precio',
+    sharpe: 0.3424,
+    cagrPct: 0,
+    maxDdPct: 0,
+    notes: 'Nasdaq 100 · Solo precio · v1.0 · rotación diaria',
+    isBaseline: true,
+  },
+  {
+    id: 'm9_v11_precio',
+    name: 'M9_v11_SOLO_PRECIO_FIX',
+    mode: 'Solo precio',
+    sharpe: 0.3585,
+    cagrPct: 8.54,
+    maxDdPct: 43.44,
+    notes: 'Nasdaq 100 · 2018-01-01 · Solo precio · Ensamble (3) · Mezcla GMVP 35% · rotación 23.08% · 8.8d',
+    isBaseline: true,
+  },
+  {
+    id: 'm9_v11_sec',
+    name: 'M9_v11_PRECIO_MAS_SEC_FIX',
+    mode: 'Precio + SEC',
+    sharpe: 0.4168,
+    cagrPct: 9.81,
+    maxDdPct: 38.67,
+    notes: 'Nasdaq 100 · 2018-01-01 · Precio+SEC · Ensamble (3) · Mezcla GMVP 35% · rotación 19.90% · 10.3d',
+    isBaseline: true,
+  },
+  {
+    id: 'm9_v12_ens_21d',
+    name: 'M9_v12_ENS_MENSUAL_DEF',
+    mode: 'Precio + SEC',
+    sharpe: 0.7168,
+    cagrPct: 16.52,
+    maxDdPct: 32.49,
+    notes: 'Nasdaq 100 · 2018-01-01 · Ensamble (3) · Mezcla GMVP 35% · rebalanceo 21d · ajuste 35% · ≤25 / 8% · rotación 3.56% · 103d',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2018-01-01|1|ensemble|blend_gmvp|35|21|35|8|25|0.5',
+  },
+  {
+    id: 'm9_v12_ridge_21d',
+    name: 'M9_v12_RIDGE_MENSUAL_DEF',
+    mode: 'Precio + SEC',
+    sharpe: 0.7082,
+    cagrPct: 16.43,
+    maxDdPct: 32.37,
+    notes: 'Nasdaq 100 · 2018-01-01 · Solo Ridge · Mezcla GMVP 35% · rebalanceo 21d · ajuste 35% · ≤25 / 8% · rotación 3.56% · 104d',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2018-01-01|1|ridge|blend_gmvp|35|21|35|8|25|0.5',
+  },
+  {
+    id: 'm9_v12_ridge_5d',
+    name: 'M9_v12_RIDGE_SEMANAL_DEF',
+    mode: 'Precio + SEC',
+    sharpe: 0.5735,
+    cagrPct: 13.39,
+    maxDdPct: 36.08,
+    notes: 'Nasdaq 100 · 2018-01-01 · Solo Ridge · Mezcla GMVP 35% · rebalanceo 5d · ajuste 30% · ≤25 / 8% · rotación 6.37% · 40.6d',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2018-01-01|1|ridge|blend_gmvp|35|5|30|8|25|0.5',
+  },
+  {
+    id: 'm9_v13_ridge_mv_g30_21d',
+    name: 'v13_RIDGE_MV_G30_21D',
+    mode: 'Precio + SEC',
+    sharpe: 0.7525,
+    cagrPct: 17.83,
+    maxDdPct: 33.79,
+    notes: 'Nasdaq 100 · 2018-01-01 · Solo Ridge · Máx. Sharpe (defensa 3.0, freno 1.5×) · rebalanceo 21d · ajuste 35% · ≤25 / 8% · rotación 3.72% · 99.6d',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2018-01-01|1|ridge|max_sharpe_mv|3.0:1.5|21|35|8|25|0.5',
+  },
+  {
+    id: 'm9_v13_ridge_mv_g15_21d',
+    name: 'v13_RIDGE_MV_G15_21D',
+    mode: 'Precio + SEC',
+    sharpe: 0.7476,
+    cagrPct: 18.33,
+    maxDdPct: 36.36,
+    notes: 'Nasdaq 100 · 2018-01-01 · Solo Ridge · Máx. Sharpe (defensa 1.5, freno 1.5×) · rebalanceo 21d · ajuste 35% · ≤25 / 8% · rotación 3.76% · 99.8d',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2018-01-01|1|ridge|max_sharpe_mv|1.5:1.5|21|35|8|25|0.5',
+  },
+  {
+    id: 'm9_v13_ridge_mv_g50_21d',
+    name: 'v13_RIDGE_MV_G50_21D',
+    mode: 'Precio + SEC',
+    sharpe: 0.751,
+    cagrPct: 17.23,
+    maxDdPct: 31.82,
+    notes: 'Nasdaq 100 · 2018-01-01 · Solo Ridge · Máx. Sharpe (defensa 5.0, freno 1.5×) · rebalanceo 21d · ajuste 35% · ≤25 / 8% · rotación 3.69% · 98.9d',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2018-01-01|1|ridge|max_sharpe_mv|5.0:1.5|21|35|8|25|0.5',
+  },
+  {
+    id: 'm9_v13_ridge_mv_g30_42d',
+    name: 'v13_RIDGE_MV_G30_42D',
+    mode: 'Precio + SEC',
+    sharpe: 0.8617,
+    cagrPct: 20.11,
+    maxDdPct: 30.02,
+    notes: 'Nasdaq 100 · 2018-01-01 · Solo Ridge · Máx. Sharpe (defensa 3.0, freno 1.5×) · rebalanceo 42d · ajuste 35% · ≤25 / 8% · rotación 2.91% · 164.5d',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2018-01-01|1|ridge|max_sharpe_mv|3.0:1.5|42|35|8|25|0.5',
+  },
+  {
+    id: 'm9_v13_ridge_mv_g30_63d',
+    name: 'v13_RIDGE_MV_G30_63D',
+    mode: 'Precio + SEC',
+    sharpe: 0.8249,
+    cagrPct: 18.4,
+    maxDdPct: 31.66,
+    notes: 'Nasdaq 100 · 2018-01-01 · Solo Ridge · Máx. Sharpe (defensa 3.0, freno 1.5×) · rebalanceo 63d · ajuste 35% · ≤25 / 8% · rotación 2.59% · 227.7d',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2018-01-01|1|ridge|max_sharpe_mv|3.0:1.5|63|35|8|25|0.5',
+  },
+  {
+    id: 'm9_v13_ens_mv_g30_42d',
+    name: 'v13_ENS_MV_G30_42D',
+    mode: 'Precio + SEC',
+    sharpe: 0.899,
+    cagrPct: 21.03,
+    maxDdPct: 29.62,
+    notes: 'Nasdaq 100 · 2018-01-01 · Ensamble (3) · Máx. Sharpe (defensa 3.0, freno 1.5×) · rebalanceo 42d · ajuste 35% · ≤25 / 8% · rotación 2.88% · 167.5d',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2018-01-01|1|ensemble|max_sharpe_mv|3.0:1.5|42|35|8|25|0.5',
+  },
+];
 
 interface CsvPreview {
   filename: string;
@@ -81,9 +223,13 @@ function parseSimpleCsv(text: string): { headers: string[]; rows: string[][] } {
 }
 
 export const MlControlView: React.FC = () => {
-  // Visual configurator for strategy_quantiacs_ml.py (v1.2)
+  // Visual configurator for strategy_quantiacs_ml.py (v1.3)
   const [competitionType, setCompetitionType] = useState<'stocks_nasdaq100' | 'stocks_s&p500'>('stocks_nasdaq100');
-  const [modelMode, setModelMode] = useState<'ensemble' | 'ridge'>('ensemble');
+  const [startDate, setStartDate] = useState<'2018-01-01' | '2006-01-01'>('2018-01-01');
+  const [modelMode, setModelMode] = useState<'ensemble' | 'ridge'>('ridge');
+  const [allocMode, setAllocMode] = useState<'max_sharpe_mv' | 'blend_gmvp' | 'top_k_eq'>('max_sharpe_mv');
+  const [riskAversion, setRiskAversion] = useState(3.0);
+  const [turnoverPenalty, setTurnoverPenalty] = useState(1.5);
   const [useFundamentals, setUseFundamentals] = useState(true);
   const [horizonDays, setHorizonDays] = useState(21);
   const [trainWindowDays, setTrainWindowDays] = useState(504);
@@ -93,6 +239,68 @@ export const MlControlView: React.FC = () => {
   const [kappaCost, setKappaCost] = useState(0.5);
   const [blendMlPct, setBlendMlPct] = useState(35);
   const [turnoverSmoothPct, setTurnoverSmoothPct] = useState(35);
+
+  const [expQueue, setExpQueue] = useState<Array<{
+    id: string;
+    nombre: string;
+    MODEL_MODE: 'ridge' | 'ensemble';
+    ALLOC_MODE: 'max_sharpe_mv' | 'blend_gmvp' | 'top_k_eq';
+    RISK_AVERSION: number;
+    TURNOVER_PENALTY: number;
+    SIGNAL_BLEND_GMVP: number;
+    REBALANCE_STEP_DAYS: number;
+    TURNOVER_SMOOTH: number;
+    U_MAX: number;
+    TOP_K_CAP: number;
+    KAPPA_COST: number;
+    USE_FUNDAMENTALS: boolean;
+  }>>([
+    {
+      id: 'q1',
+      nombre: 'v13_RIDGE_MV_G30_42D',
+      MODEL_MODE: 'ridge',
+      ALLOC_MODE: 'max_sharpe_mv',
+      RISK_AVERSION: 3.0,
+      TURNOVER_PENALTY: 1.5,
+      SIGNAL_BLEND_GMVP: 0.35,
+      REBALANCE_STEP_DAYS: 42,
+      TURNOVER_SMOOTH: 0.35,
+      U_MAX: 0.08,
+      TOP_K_CAP: 25,
+      KAPPA_COST: 0.5,
+      USE_FUNDAMENTALS: true,
+    },
+    {
+      id: 'q2',
+      nombre: 'v13_ENS_MV_G30_42D',
+      MODEL_MODE: 'ensemble',
+      ALLOC_MODE: 'max_sharpe_mv',
+      RISK_AVERSION: 3.0,
+      TURNOVER_PENALTY: 1.5,
+      SIGNAL_BLEND_GMVP: 0.35,
+      REBALANCE_STEP_DAYS: 42,
+      TURNOVER_SMOOTH: 0.35,
+      U_MAX: 0.08,
+      TOP_K_CAP: 25,
+      KAPPA_COST: 0.5,
+      USE_FUNDAMENTALS: true,
+    },
+    {
+      id: 'q3',
+      nombre: 'v13_RIDGE_TOPK15_EQ',
+      MODEL_MODE: 'ridge',
+      ALLOC_MODE: 'top_k_eq',
+      RISK_AVERSION: 3.0,
+      TURNOVER_PENALTY: 1.5,
+      SIGNAL_BLEND_GMVP: 0.35,
+      REBALANCE_STEP_DAYS: 21,
+      TURNOVER_SMOOTH: 0.35,
+      U_MAX: 0.1,
+      TOP_K_CAP: 15,
+      KAPPA_COST: 0.5,
+      USE_FUNDAMENTALS: true,
+    },
+  ]);
 
   const [downloading, setDownloading] = useState(false);
   const [downloadMsg, setDownloadMsg] = useState('');
@@ -132,7 +340,68 @@ export const MlControlView: React.FC = () => {
     }
   }, [customRuns]);
 
-  const allExperiments = useMemo(() => [...M8_BASELINES, ...customRuns], [customRuns]);
+  const allExperiments = useMemo(
+    () => [...M8_BASELINES, ...M9_HISTORIAL_REAL, ...customRuns],
+    [customRuns],
+  );
+
+  const currentConfigSig = useMemo(
+    () =>
+      [
+        competitionType,
+        startDate,
+        useFundamentals ? 1 : 0,
+        modelMode,
+        allocMode,
+        allocMode === 'blend_gmvp' ? blendMlPct : allocMode === 'max_sharpe_mv' ? `${riskAversion.toFixed(1)}:${turnoverPenalty.toFixed(1)}` : 'eq',
+        rebalanceStepDays,
+        turnoverSmoothPct,
+        uMaxPct,
+        topKCap,
+        kappaCost.toFixed(1),
+      ].join('|'),
+    [
+      competitionType,
+      startDate,
+      useFundamentals,
+      modelMode,
+      allocMode,
+      blendMlPct,
+      riskAversion,
+      turnoverPenalty,
+      rebalanceStepDays,
+      turnoverSmoothPct,
+      uMaxPct,
+      topKCap,
+      kappaCost,
+    ],
+  );
+
+  const matchingPastRun = useMemo(
+    () => M9_HISTORIAL_REAL.find((r) => r.sig === currentConfigSig) ?? null,
+    [currentConfigSig],
+  );
+
+  const getQueueItemPastMatch = (item: (typeof expQueue)[number]): PastM9Run | null => {
+    const sig = [
+      competitionType,
+      startDate,
+      item.USE_FUNDAMENTALS ? 1 : 0,
+      item.MODEL_MODE,
+      item.ALLOC_MODE,
+      item.ALLOC_MODE === 'blend_gmvp'
+        ? Math.round(item.SIGNAL_BLEND_GMVP * 100)
+        : item.ALLOC_MODE === 'max_sharpe_mv'
+          ? `${item.RISK_AVERSION.toFixed(1)}:${item.TURNOVER_PENALTY.toFixed(1)}`
+          : 'eq',
+      item.REBALANCE_STEP_DAYS,
+      Math.round(item.TURNOVER_SMOOTH * 100),
+      Math.round(item.U_MAX * 100),
+      item.TOP_K_CAP,
+      item.KAPPA_COST.toFixed(1),
+    ].join('|');
+    return M9_HISTORIAL_REAL.find((r) => r.sig === sig) ?? null;
+  };
 
   const handleAddExperiment = (e: React.FormEvent) => {
     e.preventDefault();
@@ -175,25 +444,126 @@ export const MlControlView: React.FC = () => {
   };
 
   const handleCopy = async (key: string, text: string) => {
+    let copied = false;
     try {
       await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
       setCopiedCmd(key);
       setTimeout(() => setCopiedCmd(null), 1600);
-    } catch {
+    } else {
       setCopiedCmd(null);
     }
   };
 
-  const handleDownloadConfiguredScript = async () => {
+  const generatedExperimentsCode = useMemo(() => {
+    const univ = competitionType === 'stocks_nasdaq100' ? 'nasdaq100' : 's&p500';
+    const lines = expQueue.map((e) => {
+      const parts = [
+        `'nombre': '${e.nombre}'`,
+        `'MODEL_MODE': '${e.MODEL_MODE}'`,
+        `'ALLOC_MODE': '${e.ALLOC_MODE}'`,
+        e.ALLOC_MODE === 'max_sharpe_mv'
+          ? `'RISK_AVERSION': ${e.RISK_AVERSION.toFixed(1)}, 'TURNOVER_PENALTY': ${e.TURNOVER_PENALTY.toFixed(1)}`
+          : `'SIGNAL_BLEND_GMVP': ${e.SIGNAL_BLEND_GMVP.toFixed(2)}`,
+        `'REBALANCE_STEP_DAYS': ${e.REBALANCE_STEP_DAYS}`,
+        `'TURNOVER_SMOOTH': ${e.TURNOVER_SMOOTH.toFixed(2)}`,
+        `'U_MAX': ${e.U_MAX.toFixed(2)}`,
+        `'TOP_K_CAP': ${e.TOP_K_CAP}`,
+        `'KAPPA_COST': ${e.KAPPA_COST.toFixed(1)}`,
+        `'USE_FUNDAMENTALS': ${e.USE_FUNDAMENTALS ? 'True' : 'False'}`,
+      ];
+      return `    {${parts.join(', ')}},`;
+    });
+    return [
+      `UNIVERSO = '${univ}'`,
+      `START_DATE = '${startDate}'`,
+      '',
+      'EXPERIMENTOS = [',
+      ...lines,
+      ']',
+      '',
+      `print(f'Experimentos listos ({len(EXPERIMENTOS)}) en {UNIVERSO} desde {START_DATE}:')`,
+      'for e in EXPERIMENTOS:',
+      "    print('  -', e['nombre'])",
+    ].join('\n');
+  }, [competitionType, expQueue, startDate]);
+
+  const handleAddCurrentToQueue = () => {
+    const allocTag =
+      allocMode === 'max_sharpe_mv'
+        ? `MV_G${riskAversion.toFixed(1).replace('.', '')}`
+        : allocMode === 'blend_gmvp'
+          ? `BL${blendMlPct}`
+          : `EQ${topKCap}`;
+    const name = `v13_${modelMode === 'ridge' ? 'RIDGE' : 'ENS'}_${allocTag}_${rebalanceStepDays}D`;
+    setExpQueue((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}`,
+        nombre: prev.some((x) => x.nombre === name) ? `${name}_${prev.length + 1}` : name,
+        MODEL_MODE: modelMode,
+        ALLOC_MODE: allocMode,
+        RISK_AVERSION: riskAversion,
+        TURNOVER_PENALTY: turnoverPenalty,
+        SIGNAL_BLEND_GMVP: blendMlPct / 100,
+        REBALANCE_STEP_DAYS: rebalanceStepDays,
+        TURNOVER_SMOOTH: turnoverSmoothPct / 100,
+        U_MAX: uMaxPct / 100,
+        TOP_K_CAP: topKCap,
+        KAPPA_COST: kappaCost,
+        USE_FUNDAMENTALS: useFundamentals,
+      },
+    ]);
+  };
+
+  const handleDownloadCustomNotebook = () => {
+    setDownloadMsg('');
+    try {
+      const nb = JSON.parse(ASSET_CONTENTS['Modulo_9_v1_3_Experimentos.ipynb']) as {
+        cells: Array<{ cell_type: string; source: string[] }>;
+      };
+      const targetIdx = nb.cells.findIndex(
+        (c) => c.cell_type === 'code' && c.source.join('').includes('EXPERIMENTOS = ['),
+      );
+      if (targetIdx >= 0) {
+        const header = '# CELDA 2 — Define tus experimentos aquí (generado desde Centro ML)\n';
+        const lines = (header + generatedExperimentsCode).split('\n');
+        nb.cells[targetIdx].source = lines.map((line, i) => (i < lines.length - 1 ? `${line}\n` : line));
+      }
+      triggerTextDownload(
+        'Modulo_9_v1_3_Experimentos.ipynb',
+        JSON.stringify(nb, null, 1),
+        'application/x-ipynb+json;charset=utf-8',
+      );
+      setDownloadMsg(`Notebook descargado con ${expQueue.length} experimento(s): Modulo_9_v1_3_Experimentos.ipynb`);
+    } catch {
+      setDownloadMsg('No se pudo generar el notebook personalizado.');
+    }
+  };
+
+  const handleDownloadConfiguredScript = () => {
     setDownloading(true);
     setDownloadMsg('');
     try {
-      const res = await fetch('/downloads/strategy_quantiacs_ml.py');
-      if (!res.ok) throw new Error('No se pudo cargar la plantilla.');
-      let src = await res.text();
-      if (src.trimStart().toLowerCase().startsWith('<!doctype') || src.trimStart().toLowerCase().startsWith('<html')) {
-        throw new Error('El servidor devolvió HTML en lugar del archivo Python.');
-      }
+      let src: string = ASSET_CONTENTS['strategy_quantiacs_ml.py'];
 
       const replacements: Array<[RegExp, string]> = [
         [/^COMPETITION_TYPE\s*=\s*.+$/m, `COMPETITION_TYPE = "${competitionType}"  # Configurado desde Centro ML`],
@@ -205,51 +575,31 @@ export const MlControlView: React.FC = () => {
         [/^U_MAX\s*=\s*.+$/m, `U_MAX = ${(uMaxPct / 100).toFixed(3)}               # Tope máximo por activo`],
         [/^TOP_K_CAP\s*=\s*.+$/m, `TOP_K_CAP = ${topKCap}              # Máximo de posiciones activas`],
         [/^KAPPA_COST\s*=\s*.+$/m, `KAPPA_COST = ${kappaCost.toFixed(1)}            # Multiplicador de fricción 4% * ATR(14) / P`],
+        [/^ALLOC_MODE\s*=\s*.+$/m, `ALLOC_MODE = "${allocMode}"  # Configurado desde Centro ML v1.3`],
+        [/^RISK_AVERSION\s*=\s*.+$/m, `RISK_AVERSION = ${riskAversion.toFixed(1)}         # Aversión al riesgo γ en optimizador MV`],
+        [/^TURNOVER_PENALTY\s*=\s*.+$/m, `TURNOVER_PENALTY = ${turnoverPenalty.toFixed(1)}      # Multiplicador costo 4%*ATR/P en MV`],
         [/^SIGNAL_BLEND_GMVP\s*=\s*.+$/m, `SIGNAL_BLEND_GMVP = ${(blendMlPct / 100).toFixed(2)}    # Peso de señal ML vs GMVP`],
         [/^TURNOVER_SMOOTH\s*=\s*.+$/m, `TURNOVER_SMOOTH = ${(turnoverSmoothPct / 100).toFixed(2)}      # Fracción de cartera nueva en cada rebalanceo`],
+        [/start_date\s*=\s*"[^"]+"/, `start_date="${startDate}"`],
       ];
 
       for (const [pattern, replacement] of replacements) {
         src = src.replace(pattern, replacement);
       }
 
-      const blob = new Blob([src], { type: 'text/x-python;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'strategy_quantiacs_ml.py';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      setDownloadMsg(`Archivo descargado: strategy_quantiacs_ml.py (${useFundamentals ? 'Precio + SEC' : 'Solo precio'})`);
+      triggerTextDownload('strategy_quantiacs_ml.py', src, 'text/x-python;charset=utf-8');
+      setDownloadMsg(`Archivo descargado: strategy_quantiacs_ml.py v1.3 (${allocMode})`);
     } catch {
-      setDownloadMsg('No se pudo generar el archivo desde la vista previa. Usa tu copia local o descarga el proyecto.');
+      setDownloadMsg('No se pudo generar strategy_quantiacs_ml.py.');
     } finally {
       setDownloading(false);
     }
   };
 
-  const handleDownloadAsset = async (filename: string, mimeType: string) => {
+  const handleDownloadAsset = (filename: DownloadAssetKey, mimeType: string) => {
     setDownloadMsg('');
     try {
-      const res = await fetch(`/downloads/${filename}`);
-      if (!res.ok) throw new Error('HTTP error');
-      const content = await res.text();
-      const head = content.trimStart().toLowerCase();
-      if (head.startsWith('<!doctype') || head.startsWith('<html')) {
-        setDownloadMsg(`Descarga bloqueada en vista previa: usa la copia local o pega el código de ${filename}.`);
-        return;
-      }
-      const blob = new Blob([content], { type: mimeType });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      downloadProjectAsset(filename, mimeType);
       setDownloadMsg(`Archivo descargado: ${filename}`);
     } catch {
       setDownloadMsg(`No se pudo descargar ${filename} desde esta vista.`);
@@ -372,14 +722,14 @@ export const MlControlView: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-2 border-b border-slate-100">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-2 border-b border-slate-100">
             <div>
               <span className="text-[11px] font-medium text-slate-600 block mb-1">Universo Quantiacs</span>
               <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 <button
                   type="button"
                   onClick={() => setCompetitionType('stocks_nasdaq100')}
-                  className={`flex-1 px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                  className={`flex-1 px-2 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
                     competitionType === 'stocks_nasdaq100' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -388,7 +738,7 @@ export const MlControlView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setCompetitionType('stocks_s&p500')}
-                  className={`flex-1 px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                  className={`flex-1 px-2 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
                     competitionType === 'stocks_s&p500' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -402,7 +752,7 @@ export const MlControlView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setModelMode('ensemble')}
-                  className={`flex-1 px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                  className={`flex-1 px-2 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
                     modelMode === 'ensemble' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -411,11 +761,34 @@ export const MlControlView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setModelMode('ridge')}
-                  className={`flex-1 px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                  className={`flex-1 px-2 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
                     modelMode === 'ridge' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   Solo Ridge
+                </button>
+              </div>
+            </div>
+            <div>
+              <span className="text-[11px] font-medium text-slate-600 block mb-1">Fecha de inicio del backtest</span>
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setStartDate('2018-01-01')}
+                  className={`flex-1 px-2 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                    startDate === '2018-01-01' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  2018 (rápido)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStartDate('2006-01-01')}
+                  className={`flex-1 px-2 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+                    startDate === '2006-01-01' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  2006 (oficial)
                 </button>
               </div>
             </div>
@@ -492,7 +865,7 @@ export const MlControlView: React.FC = () => {
 
             <label className="block">
               <div className="flex justify-between text-xs mb-1">
-                <span className="text-slate-700 font-medium">Exigencia frente a comisiones (κ)</span>
+                <span className="text-slate-700 font-medium">Exigencia frente a comisiones</span>
                 <span className="font-mono tabular-nums text-slate-900">{kappaCost.toFixed(1)}×</span>
               </div>
               <input
@@ -504,41 +877,110 @@ export const MlControlView: React.FC = () => {
                 onChange={(e) => setKappaCost(Number(e.target.value))}
                 className="w-full accent-teal-700 cursor-pointer"
               />
-              <span className="text-[11px] text-slate-500">Solo entra si la señal supera κ × (4% ATR).</span>
+              <span className="text-[11px] text-slate-500">Solo entra si la señal supera ese múltiplo del costo real (4% ATR).</span>
             </label>
 
-            <label className="block">
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-slate-700 font-medium">Peso del ML vs mínima volatilidad</span>
-                <span className="font-mono tabular-nums text-slate-900">{blendMlPct}% ML</span>
+            <label className="block sm:col-span-2">
+              <div className="flex justify-between text-xs mb-1.5">
+                <span className="text-slate-700 font-medium">Forma de repartir la cartera</span>
+                <span className="text-slate-500">v1.3</span>
               </div>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={blendMlPct}
-                onChange={(e) => setBlendMlPct(Number(e.target.value))}
-                className="w-full accent-teal-700 cursor-pointer"
-              />
-              <span className="text-[11px] text-slate-500">El resto ({100 - blendMlPct}%) protege con GMVP (Ledoit-Wolf).</span>
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  { id: 'max_sharpe_mv', label: 'Máx. Sharpe' },
+                  { id: 'blend_gmvp', label: 'Mezcla GMVP (v1.2)' },
+                  { id: 'top_k_eq', label: 'Pesos iguales' },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAllocMode(opt.id)}
+                    className={`px-2.5 py-2 text-xs font-medium rounded-md border transition-colors ${
+                      allocMode === opt.id
+                        ? 'bg-teal-700 text-white border-teal-700'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </label>
+
+            {allocMode === 'max_sharpe_mv' ? (
+              <>
+                <label className="block">
+                  <div className="flex justify-between text-xs mb-1">
+                    <span className="text-slate-700 font-medium">Nivel de defensa ante caídas</span>
+                    <span className="font-mono tabular-nums text-slate-900">{riskAversion.toFixed(1)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={8.0}
+                    step={0.5}
+                    value={riskAversion}
+                    onChange={(e) => setRiskAversion(Number(e.target.value))}
+                    className="w-full accent-teal-700 cursor-pointer"
+                  />
+                  <span className="text-[11px] text-slate-500">Más bajo = busca más retorno · 3.0 equilibrado · más alto = más defensivo.</span>
+                </label>
+
+                <label className="block">
+                  <div className="flex justify-between text-xs mb-1">
+                    <span className="text-slate-700 font-medium">Freno a cambios caros por comisiones</span>
+                    <span className="font-mono tabular-nums text-slate-900">{turnoverPenalty.toFixed(1)}×</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.0}
+                    max={4.0}
+                    step={0.5}
+                    value={turnoverPenalty}
+                    onChange={(e) => setTurnoverPenalty(Number(e.target.value))}
+                    className="w-full accent-teal-700 cursor-pointer"
+                  />
+                  <span className="text-[11px] text-slate-500">Más alto = evita comprar o vender si el costo supera la ganancia esperada.</span>
+                </label>
+              </>
+            ) : allocMode === 'blend_gmvp' ? (
+              <label className="block sm:col-span-2">
+                <div className="flex justify-between text-xs mb-1">
+                  <span className="text-slate-700 font-medium">Peso del ML vs mínima volatilidad</span>
+                  <span className="font-mono tabular-nums text-slate-900">{blendMlPct}% ML</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={blendMlPct}
+                  onChange={(e) => setBlendMlPct(Number(e.target.value))}
+                  className="w-full accent-teal-700 cursor-pointer"
+                />
+                <span className="text-[11px] text-slate-500">El resto ({100 - blendMlPct}%) protege con mínima volatilidad (Ledoit-Wolf).</span>
+              </label>
+            ) : (
+              <div className="sm:col-span-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
+                Reparte el dinero en partes iguales entre las mejores <span className="font-mono">{topKCap}</span> empresas con señal positiva, sin pasar de <span className="font-mono">{uMaxPct}%</span> por empresa.
+              </div>
+            )}
 
             <label className="block">
               <div className="flex justify-between text-xs mb-1">
-                <span className="text-slate-700 font-medium">Frecuencia de rebalanceo (v1.2)</span>
+                <span className="text-slate-700 font-medium">Frecuencia de rebalanceo (días)</span>
                 <span className="font-mono tabular-nums text-slate-900">cada {rebalanceStepDays}d</span>
               </div>
               <input
                 type="range"
-                min={1}
-                max={21}
+                min={5}
+                max={63}
                 step={1}
                 value={rebalanceStepDays}
                 onChange={(e) => setRebalanceStepDays(Number(e.target.value))}
                 className="w-full accent-teal-700 cursor-pointer"
               />
-              <span className="text-[11px] text-slate-500">21d = mensual, 5d = semanal. Mantiene pesos sin volver a efectivo.</span>
+              <span className="text-[11px] text-slate-500">21d = mensual · 42d = cada 2 meses · 63d = cada 3 meses.</span>
             </label>
 
             <label className="block">
@@ -563,28 +1005,43 @@ export const MlControlView: React.FC = () => {
         {/* Download Summary Panel */}
         <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between space-y-5">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Tu archivo listo</h2>
+            <h2 className="text-base font-semibold text-slate-900">Tu archivo listo (v1.3)</h2>
             <p className="text-xs text-slate-500 mt-1">
-              Genera una copia exacta con tu configuración actual aplicada en el código.
+              Genera una copia exacta con tu configuración actual o agrégala a tu cola de experimentos.
             </p>
             <div className="mt-4 divide-y divide-slate-100 text-xs">
-              <div className="py-2 flex justify-between"><span className="text-slate-600">Universo</span><span className="font-mono text-slate-900">{competitionType === 'stocks_nasdaq100' ? 'Nasdaq 100' : 'S&P 500'}</span></div>
-              <div className="py-2 flex justify-between"><span className="text-slate-600">Datos de entrada</span><span className="font-medium text-slate-900">{useFundamentals ? 'Precio + SEC PIT' : 'Solo precio'}</span></div>
-              <div className="py-2 flex justify-between"><span className="text-slate-600">Modelo</span><span className="font-mono text-slate-900">{modelMode === 'ridge' ? 'Solo Ridge' : 'Ridge + GBR + MLP'}</span></div>
-              <div className="py-2 flex justify-between"><span className="text-slate-600">Rebalanceo / Horizonte</span><span className="font-mono text-slate-900">{rebalanceStepDays}d / {horizonDays}d</span></div>
-              <div className="py-2 flex justify-between"><span className="text-slate-600">Cartera</span><span className="font-mono text-slate-900">≤{topKCap} · max {uMaxPct}%</span></div>
-              <div className="py-2 flex justify-between"><span className="text-slate-600">Mezcla ML / GMVP</span><span className="font-mono text-slate-900">{blendMlPct}% / {100 - blendMlPct}%</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Universo Quantiacs</span><span className="font-mono text-slate-900">{competitionType === 'stocks_nasdaq100' ? 'Nasdaq 100' : 'S&P 500'}</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Fecha de inicio</span><span className="font-mono text-slate-900">{startDate}</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Datos de entrada</span><span className="font-medium text-slate-900">{useFundamentals ? 'Precio + SEC' : 'Solo precio'}</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Familia de modelo</span><span className="font-mono text-slate-900">{modelMode === 'ridge' ? 'Solo Ridge' : 'Ensamble (3)'}</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Forma de repartir</span><span className="font-medium text-slate-900">{allocMode === 'max_sharpe_mv' ? 'Máx. Sharpe' : allocMode === 'blend_gmvp' ? 'Mezcla GMVP (v1.2)' : 'Pesos iguales'}</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Frecuencia de rebalanceo</span><span className="font-mono text-slate-900">cada {rebalanceStepDays}d</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Horizonte de predicción</span><span className="font-mono text-slate-900">{horizonDays}d</span></div>
+              <div className="py-2 flex justify-between"><span className="text-slate-600">Máximo empresas / peso</span><span className="font-mono text-slate-900">≤{topKCap} · {uMaxPct}%</span></div>
             </div>
           </div>
 
           <div className="space-y-2.5">
+            {matchingPastRun && (
+              <div className="text-[11px] leading-snug text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                Ya ejecutaste esta configuración exacta: <strong className="font-mono">{matchingPastRun.name}</strong> (Sharpe Quantiacs <strong>{matchingPastRun.sharpe.toFixed(4)}</strong>). Cambia un parámetro si quieres probar algo nuevo.
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={handleAddCurrentToQueue}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-teal-900 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-md transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Agregar esta configuración a la cola
+            </button>
             <button
               onClick={handleDownloadConfiguredScript}
               disabled={downloading}
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors disabled:opacity-60"
             >
               <Download className="w-4 h-4" />
-              {downloading ? 'Generando...' : 'Descargar ML personalizado'}
+              {downloading ? 'Generando...' : 'Descargar strategy_quantiacs_ml.py (v1.3)'}
             </button>
             {downloadMsg && (
               <p className="text-xs text-teal-800 font-medium">{downloadMsg}</p>
@@ -592,11 +1049,19 @@ export const MlControlView: React.FC = () => {
             <div className="pt-2 border-t border-slate-100 flex flex-col items-start gap-1.5 text-xs">
               <button
                 type="button"
-                onClick={() => handleDownloadAsset('Modulo_9_v1_2_Limpio.ipynb', 'application/x-ipynb+json;charset=utf-8')}
+                onClick={handleDownloadCustomNotebook}
                 className="inline-flex items-center gap-1.5 font-medium text-teal-800 hover:text-teal-900"
               >
                 <FileCode2 className="w-3.5 h-3.5" />
-                Descargar Notebook M9 v1.2 Limpio (.ipynb)
+                Descargar Notebook v1.3 con tu cola ({expQueue.length}) (.ipynb)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadAsset('Modulo_9_v1_2_Limpio.ipynb', 'application/x-ipynb+json;charset=utf-8')}
+                className="inline-flex items-center gap-1.5 text-slate-600 hover:text-teal-800"
+              >
+                <FileCode2 className="w-3.5 h-3.5" />
+                Descargar Notebook M9 v1.2 (.ipynb)
               </button>
               <button
                 type="button"
@@ -623,6 +1088,74 @@ export const MlControlView: React.FC = () => {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Self-service Experiment Batch Code Generator */}
+      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Constructor de experimentos (genera tu propio código)</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Arma tu cola arriba, copia el bloque generado en la Celda 2 de Jupyter o descarga el notebook ya listo. No necesitas reescribir el motor.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleCopy('exp_block', generatedExperimentsCode)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors"
+            >
+              {copiedCmd === 'exp_block' ? <Check className="w-3.5 h-3.5 text-teal-700" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedCmd === 'exp_block' ? 'Copiado' : 'Copiar código Python'}
+            </button>
+          </div>
+        </div>
+
+        <div className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+          {expQueue.length === 0 ? (
+            <div className="px-3 py-4 text-xs text-slate-500">Cola vacía. Usa los controles arriba y pulsa &ldquo;Agregar esta configuración a la cola&rdquo;.</div>
+          ) : (
+            expQueue.map((item) => {
+              const past = getQueueItemPastMatch(item);
+              return (
+                <div key={item.id} className={`px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${past ? 'bg-amber-50/70' : ''}`}>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-mono font-medium text-slate-900">{item.nombre}</span>
+                    <span className="text-slate-500">
+                      {item.MODEL_MODE === 'ridge' ? 'Solo Ridge' : 'Ensamble (3)'} ·{' '}
+                      {item.ALLOC_MODE === 'max_sharpe_mv'
+                        ? 'Máx. Sharpe'
+                        : item.ALLOC_MODE === 'blend_gmvp'
+                          ? 'Mezcla GMVP (v1.2)'
+                          : 'Pesos iguales'}{' '}
+                      · rebalanceo {item.REBALANCE_STEP_DAYS}d · ajuste {Math.round(item.TURNOVER_SMOOTH * 100)}%
+                      {item.ALLOC_MODE === 'max_sharpe_mv'
+                        ? ` · defensa ${item.RISK_AVERSION.toFixed(1)} · freno ${item.TURNOVER_PENALTY.toFixed(1)}×`
+                        : ''}
+                    </span>
+                    {past && (
+                      <span className="text-[11px] font-medium text-amber-900 bg-amber-100 border border-amber-200 rounded px-1.5 py-0.5">
+                        Ya corrida · Sharpe {past.sharpe.toFixed(4)}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setExpQueue((prev) => prev.filter((x) => x.id !== item.id))}
+                    className="text-slate-400 hover:text-rose-600 p-1"
+                    aria-label="Quitar experimento"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <pre className="bg-slate-900 text-slate-100 rounded-md p-3.5 text-[11px] font-mono overflow-x-auto leading-relaxed">
+          {generatedExperimentsCode}
+        </pre>
       </div>
 
       {/* How to run (zero jargon) */}
@@ -773,7 +1306,7 @@ export const MlControlView: React.FC = () => {
                 <th className="text-right font-medium px-3 py-2">Sharpe</th>
                 <th className="text-right font-medium px-3 py-2">CAGR</th>
                 <th className="text-right font-medium px-3 py-2">|Max DD|</th>
-                <th className="text-left font-medium px-3 py-2">Notas</th>
+                <th className="text-left font-medium px-3 py-2">Configuración usada / notas</th>
                 <th className="text-right font-medium px-3 py-2 w-10"></th>
               </tr>
             </thead>

@@ -18,6 +18,7 @@ import {
   M2_SUMMARY,
   type ModuleId,
 } from '../data/quanticData';
+import { downloadProjectAsset } from '../lib/downloadAssets';
 
 interface OverviewViewProps {
   onSelectModule: (id: ModuleId) => void;
@@ -112,27 +113,27 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onSelectModule }) =>
           >
             Configurar en Centro ML
           </button>
-          <a
-            href="/downloads/strategy_quantiacs_ml.py"
-            download="strategy_quantiacs_ml.py"
+          <button
+            type="button"
+            onClick={() => downloadProjectAsset('strategy_quantiacs_ml.py')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors whitespace-nowrap"
           >
             Descargar strategy_quantiacs_ml.py
-          </a>
-          <a
-            href="/downloads/entrenar_ml_causal_real.py"
-            download="entrenar_ml_causal_real.py"
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadProjectAsset('entrenar_ml_causal_real.py')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors whitespace-nowrap"
           >
             Descargar entrenar_ml_causal_real.py
-          </a>
-          <a
-            href="/downloads/build_panel_pit_m1.py"
-            download="build_panel_pit_m1.py"
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadProjectAsset('build_panel_pit_m1.py')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors whitespace-nowrap"
           >
             Descargar build_panel_pit_m1.py
-          </a>
+          </button>
         </div>
       </div>
 
