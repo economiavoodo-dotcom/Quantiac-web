@@ -177,6 +177,72 @@ const M9_HISTORIAL_REAL: PastM9Run[] = [
     isBaseline: true,
     sig: 'stocks_nasdaq100|2018-01-01|1|ensemble|max_sharpe_mv|3.0:1.5|42|35|8|25|0.5',
   },
+  {
+    id: 'm9_v13_ridge_mv_g30_42d_2006',
+    name: 'v13_RIDGE_MV_G30_42D (2006)',
+    mode: 'Precio + SEC',
+    sharpe: 1.054,
+    cagrPct: 23.7,
+    maxDdPct: 49.57,
+    notes: 'Nasdaq 100 · 2006-01-01 · Solo Ridge · Máx. Sharpe (defensa 3.0, freno 1.5×) · rebalanceo 42d · ajuste 35% · ≤25 / 8% · rotación 2.89% · 166.4d · 26.8m',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2006-01-01|1|ridge|max_sharpe_mv|3.0:1.5|42|35|8|25|0.5',
+  },
+  {
+    id: 'm9_v14_base_hamilton_2006',
+    name: 'v14_BASE_HAMILTON (2006)',
+    mode: 'Precio + SEC',
+    sharpe: 1.13,
+    cagrPct: 20.92,
+    maxDdPct: 35.26,
+    notes: 'Nasdaq 100 · 2006-01-01 · Solo Ridge · Máx. Sharpe 42d · Hamilton (mín. 65%) · vol 18.51% · rotación 2.48% · 157.7d · 21.8m',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2006-01-01|1|ridge|max_sharpe_mv|3.0:1.5|42|35|8|25|0.5|v14:Hamilton (mín. 65%)',
+  },
+  {
+    id: 'm9_v14_base_tail_evt_2006',
+    name: 'v14_BASE_TAIL_EVT (2006)',
+    mode: 'Precio + SEC',
+    sharpe: 1.0487,
+    cagrPct: 23.43,
+    maxDdPct: 49.53,
+    notes: 'Nasdaq 100 · 2006-01-01 · Solo Ridge · Máx. Sharpe 42d · Colas EVT/HDR/GIRF · vol 22.34% · rotación 2.88% · 167.0d · 21.9m',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2006-01-01|1|ridge|max_sharpe_mv|3.0:1.5|42|35|8|25|0.5|v14:Colas EVT/HDR/GIRF',
+  },
+  {
+    id: 'm9_v14_base_ref_t_2006',
+    name: 'v14_BASE_REF_T (2006)',
+    mode: 'Precio + SEC',
+    sharpe: 1.0313,
+    cagrPct: 23.27,
+    maxDdPct: 48.63,
+    notes: 'Nasdaq 100 · 2006-01-01 · Solo Ridge · Máx. Sharpe 42d · REF t-Student · vol 22.57% · rotación 2.86% · 170.4d · 30.5m',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2006-01-01|1|ridge|max_sharpe_mv|3.0:1.5|42|35|8|25|0.5|v14:REF t-Student',
+  },
+  {
+    id: 'm9_v14_base_m5_feats_2006',
+    name: 'v14_BASE_M5_FEATS (2006)',
+    mode: 'Precio + SEC',
+    sharpe: 1.0307,
+    cagrPct: 23.21,
+    maxDdPct: 45.47,
+    notes: 'Nasdaq 100 · 2006-01-01 · Solo Ridge · Máx. Sharpe 42d · Runs+asAR · vol 22.52% · rotación 2.88% · 163.4d · 38.6m',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2006-01-01|1|ridge|max_sharpe_mv|3.0:1.5|42|35|8|25|0.5|v14:Runs+asAR',
+  },
+  {
+    id: 'm9_v14_base_gvb_f_2006',
+    name: 'v14_BASE_GVB_F (2006)',
+    mode: 'Precio + SEC',
+    sharpe: 0.9376,
+    cagrPct: 20.0,
+    maxDdPct: 48.87,
+    notes: 'Nasdaq 100 · 2006-01-01 · Solo Ridge · Máx. Sharpe 42d · Prueba F (Q) · vol 21.33% · rotación 2.67% · 180.5d · 23.5m',
+    isBaseline: true,
+    sig: 'stocks_nasdaq100|2006-01-01|1|ridge|max_sharpe_mv|3.0:1.5|42|35|8|25|0.5|v14:Prueba F (Q)',
+  },
 ];
 
 interface CsvPreview {
@@ -223,9 +289,9 @@ function parseSimpleCsv(text: string): { headers: string[]; rows: string[][] } {
 }
 
 export const MlControlView: React.FC = () => {
-  // Visual configurator for strategy_quantiacs_ml.py (v1.3)
+  // Visual configurator for strategy_quantiacs_ml.py (v1.4)
   const [competitionType, setCompetitionType] = useState<'stocks_nasdaq100' | 'stocks_s&p500'>('stocks_nasdaq100');
-  const [startDate, setStartDate] = useState<'2018-01-01' | '2006-01-01'>('2018-01-01');
+  const [startDate, setStartDate] = useState<'2018-01-01' | '2006-01-01'>('2006-01-01');
   const [modelMode, setModelMode] = useState<'ensemble' | 'ridge'>('ridge');
   const [allocMode, setAllocMode] = useState<'max_sharpe_mv' | 'blend_gmvp' | 'top_k_eq'>('max_sharpe_mv');
   const [riskAversion, setRiskAversion] = useState(3.0);
@@ -233,12 +299,22 @@ export const MlControlView: React.FC = () => {
   const [useFundamentals, setUseFundamentals] = useState(true);
   const [horizonDays, setHorizonDays] = useState(21);
   const [trainWindowDays, setTrainWindowDays] = useState(504);
-  const [rebalanceStepDays, setRebalanceStepDays] = useState(21);
+  const [rebalanceStepDays, setRebalanceStepDays] = useState(42);
   const [uMaxPct, setUMaxPct] = useState(8);
   const [topKCap, setTopKCap] = useState(25);
   const [kappaCost, setKappaCost] = useState(0.5);
   const [blendMlPct, setBlendMlPct] = useState(35);
   const [turnoverSmoothPct, setTurnoverSmoothPct] = useState(35);
+
+  // v1.4 independent M6 & M5 toggles (all false by default to preserve v1.3 = 1.0540)
+  const [useGvbFtest, setUseGvbFtest] = useState(false);
+  const [useMichaudRef, setUseMichaudRef] = useState(false);
+  const [refFamily, setRefFamily] = useState<'t' | 'skew_t'>('t');
+  const [useMichaudD2, setUseMichaudD2] = useState(false);
+  const [useM5Features, setUseM5Features] = useState(false);
+  const [useM5RegimeGate, setUseM5RegimeGate] = useState(false);
+  const [minEquityExpPct, setMinEquityExpPct] = useState(65);
+  const [useM5TailPenalty, setUseM5TailPenalty] = useState(false);
 
   const [expQueue, setExpQueue] = useState<Array<{
     id: string;
@@ -254,10 +330,18 @@ export const MlControlView: React.FC = () => {
     TOP_K_CAP: number;
     KAPPA_COST: number;
     USE_FUNDAMENTALS: boolean;
+    USE_GVB_FTEST: boolean;
+    USE_MICHAUD_REF: boolean;
+    REF_FAMILY: 't' | 'skew_t';
+    USE_MICHAUD_D2: boolean;
+    USE_M5_FEATURES: boolean;
+    USE_M5_REGIME_GATE: boolean;
+    MIN_EQUITY_EXPOSURE: number;
+    USE_M5_TAIL_PENALTY: boolean;
   }>>([
     {
-      id: 'q1',
-      nombre: 'v13_RIDGE_MV_G30_42D',
+      id: 'q_gvb',
+      nombre: 'v14_BASE_GVB_F',
       MODEL_MODE: 'ridge',
       ALLOC_MODE: 'max_sharpe_mv',
       RISK_AVERSION: 3.0,
@@ -269,11 +353,19 @@ export const MlControlView: React.FC = () => {
       TOP_K_CAP: 25,
       KAPPA_COST: 0.5,
       USE_FUNDAMENTALS: true,
+      USE_GVB_FTEST: true,
+      USE_MICHAUD_REF: false,
+      REF_FAMILY: 't',
+      USE_MICHAUD_D2: false,
+      USE_M5_FEATURES: false,
+      USE_M5_REGIME_GATE: false,
+      MIN_EQUITY_EXPOSURE: 0.65,
+      USE_M5_TAIL_PENALTY: false,
     },
     {
-      id: 'q2',
-      nombre: 'v13_ENS_MV_G30_42D',
-      MODEL_MODE: 'ensemble',
+      id: 'q_ref_t',
+      nombre: 'v14_BASE_REF_T',
+      MODEL_MODE: 'ridge',
       ALLOC_MODE: 'max_sharpe_mv',
       RISK_AVERSION: 3.0,
       TURNOVER_PENALTY: 1.5,
@@ -284,21 +376,83 @@ export const MlControlView: React.FC = () => {
       TOP_K_CAP: 25,
       KAPPA_COST: 0.5,
       USE_FUNDAMENTALS: true,
+      USE_GVB_FTEST: false,
+      USE_MICHAUD_REF: true,
+      REF_FAMILY: 't',
+      USE_MICHAUD_D2: false,
+      USE_M5_FEATURES: false,
+      USE_M5_REGIME_GATE: false,
+      MIN_EQUITY_EXPOSURE: 0.65,
+      USE_M5_TAIL_PENALTY: false,
     },
     {
-      id: 'q3',
-      nombre: 'v13_RIDGE_TOPK15_EQ',
+      id: 'q_m5_feat',
+      nombre: 'v14_BASE_M5_FEATS',
       MODEL_MODE: 'ridge',
-      ALLOC_MODE: 'top_k_eq',
+      ALLOC_MODE: 'max_sharpe_mv',
       RISK_AVERSION: 3.0,
       TURNOVER_PENALTY: 1.5,
       SIGNAL_BLEND_GMVP: 0.35,
-      REBALANCE_STEP_DAYS: 21,
+      REBALANCE_STEP_DAYS: 42,
       TURNOVER_SMOOTH: 0.35,
-      U_MAX: 0.1,
-      TOP_K_CAP: 15,
+      U_MAX: 0.08,
+      TOP_K_CAP: 25,
       KAPPA_COST: 0.5,
       USE_FUNDAMENTALS: true,
+      USE_GVB_FTEST: false,
+      USE_MICHAUD_REF: false,
+      REF_FAMILY: 't',
+      USE_MICHAUD_D2: false,
+      USE_M5_FEATURES: true,
+      USE_M5_REGIME_GATE: false,
+      MIN_EQUITY_EXPOSURE: 0.65,
+      USE_M5_TAIL_PENALTY: false,
+    },
+    {
+      id: 'q_ham',
+      nombre: 'v14_BASE_HAMILTON',
+      MODEL_MODE: 'ridge',
+      ALLOC_MODE: 'max_sharpe_mv',
+      RISK_AVERSION: 3.0,
+      TURNOVER_PENALTY: 1.5,
+      SIGNAL_BLEND_GMVP: 0.35,
+      REBALANCE_STEP_DAYS: 42,
+      TURNOVER_SMOOTH: 0.35,
+      U_MAX: 0.08,
+      TOP_K_CAP: 25,
+      KAPPA_COST: 0.5,
+      USE_FUNDAMENTALS: true,
+      USE_GVB_FTEST: false,
+      USE_MICHAUD_REF: false,
+      REF_FAMILY: 't',
+      USE_MICHAUD_D2: false,
+      USE_M5_FEATURES: false,
+      USE_M5_REGIME_GATE: true,
+      MIN_EQUITY_EXPOSURE: 0.65,
+      USE_M5_TAIL_PENALTY: false,
+    },
+    {
+      id: 'q_tail',
+      nombre: 'v14_BASE_TAIL_EVT',
+      MODEL_MODE: 'ridge',
+      ALLOC_MODE: 'max_sharpe_mv',
+      RISK_AVERSION: 3.0,
+      TURNOVER_PENALTY: 1.5,
+      SIGNAL_BLEND_GMVP: 0.35,
+      REBALANCE_STEP_DAYS: 42,
+      TURNOVER_SMOOTH: 0.35,
+      U_MAX: 0.08,
+      TOP_K_CAP: 25,
+      KAPPA_COST: 0.5,
+      USE_FUNDAMENTALS: true,
+      USE_GVB_FTEST: false,
+      USE_MICHAUD_REF: false,
+      REF_FAMILY: 't',
+      USE_MICHAUD_D2: false,
+      USE_M5_FEATURES: false,
+      USE_M5_REGIME_GATE: false,
+      MIN_EQUITY_EXPOSURE: 0.65,
+      USE_M5_TAIL_PENALTY: true,
     },
   ]);
 
@@ -345,37 +499,53 @@ export const MlControlView: React.FC = () => {
     [customRuns],
   );
 
-  const currentConfigSig = useMemo(
-    () =>
-      [
-        competitionType,
-        startDate,
-        useFundamentals ? 1 : 0,
-        modelMode,
-        allocMode,
-        allocMode === 'blend_gmvp' ? blendMlPct : allocMode === 'max_sharpe_mv' ? `${riskAversion.toFixed(1)}:${turnoverPenalty.toFixed(1)}` : 'eq',
-        rebalanceStepDays,
-        turnoverSmoothPct,
-        uMaxPct,
-        topKCap,
-        kappaCost.toFixed(1),
-      ].join('|'),
-    [
+  const activeV14Tags = useMemo(() => {
+    const tags: string[] = [];
+    if (useGvbFtest) tags.push('Prueba F (Q)');
+    if (useMichaudRef) tags.push(`REF ${refFamily === 'skew_t' ? 'Skew-t' : 't-Student'}`);
+    if (useMichaudD2) tags.push('Rebalanceo d2');
+    if (useM5Features) tags.push('Runs+asAR');
+    if (useM5RegimeGate) tags.push(`Hamilton (mín. ${minEquityExpPct}%)`);
+    if (useM5TailPenalty) tags.push('Colas EVT/HDR/GIRF');
+    return tags;
+  }, [useGvbFtest, useMichaudRef, refFamily, useMichaudD2, useM5Features, useM5RegimeGate, minEquityExpPct, useM5TailPenalty]);
+
+  const currentConfigSig = useMemo(() => {
+    const baseSig = [
       competitionType,
       startDate,
-      useFundamentals,
+      useFundamentals ? 1 : 0,
       modelMode,
       allocMode,
-      blendMlPct,
-      riskAversion,
-      turnoverPenalty,
+      allocMode === 'blend_gmvp'
+        ? blendMlPct
+        : allocMode === 'max_sharpe_mv'
+          ? `${riskAversion.toFixed(1)}:${turnoverPenalty.toFixed(1)}`
+          : 'eq',
       rebalanceStepDays,
       turnoverSmoothPct,
       uMaxPct,
       topKCap,
-      kappaCost,
-    ],
-  );
+      kappaCost.toFixed(1),
+    ].join('|');
+    if (activeV14Tags.length === 0) return baseSig;
+    return `${baseSig}|v14:${activeV14Tags.join(',')}`;
+  }, [
+    competitionType,
+    startDate,
+    useFundamentals,
+    modelMode,
+    allocMode,
+    blendMlPct,
+    riskAversion,
+    turnoverPenalty,
+    rebalanceStepDays,
+    turnoverSmoothPct,
+    uMaxPct,
+    topKCap,
+    kappaCost,
+    activeV14Tags,
+  ]);
 
   const matchingPastRun = useMemo(
     () => M9_HISTORIAL_REAL.find((r) => r.sig === currentConfigSig) ?? null,
@@ -383,7 +553,7 @@ export const MlControlView: React.FC = () => {
   );
 
   const getQueueItemPastMatch = (item: (typeof expQueue)[number]): PastM9Run | null => {
-    const sig = [
+    const baseSig = [
       competitionType,
       startDate,
       item.USE_FUNDAMENTALS ? 1 : 0,
@@ -400,6 +570,14 @@ export const MlControlView: React.FC = () => {
       item.TOP_K_CAP,
       item.KAPPA_COST.toFixed(1),
     ].join('|');
+    const tags: string[] = [];
+    if (item.USE_GVB_FTEST) tags.push('Prueba F (Q)');
+    if (item.USE_MICHAUD_REF) tags.push(`REF ${item.REF_FAMILY === 'skew_t' ? 'Skew-t' : 't-Student'}`);
+    if (item.USE_MICHAUD_D2) tags.push('Rebalanceo d2');
+    if (item.USE_M5_FEATURES) tags.push('Runs+asAR');
+    if (item.USE_M5_REGIME_GATE) tags.push(`Hamilton (mín. ${Math.round(item.MIN_EQUITY_EXPOSURE * 100)}%)`);
+    if (item.USE_M5_TAIL_PENALTY) tags.push('Colas EVT/HDR/GIRF');
+    const sig = tags.length === 0 ? baseSig : `${baseSig}|v14:${tags.join(',')}`;
     return M9_HISTORIAL_REAL.find((r) => r.sig === sig) ?? null;
   };
 
@@ -490,6 +668,12 @@ export const MlControlView: React.FC = () => {
         `'KAPPA_COST': ${e.KAPPA_COST.toFixed(1)}`,
         `'USE_FUNDAMENTALS': ${e.USE_FUNDAMENTALS ? 'True' : 'False'}`,
       ];
+      if (e.USE_GVB_FTEST) parts.push(`'USE_GVB_FTEST': True`);
+      if (e.USE_MICHAUD_REF) parts.push(`'USE_MICHAUD_REF': True, 'REF_FAMILY': '${e.REF_FAMILY}'`);
+      if (e.USE_MICHAUD_D2) parts.push(`'USE_MICHAUD_D2': True`);
+      if (e.USE_M5_FEATURES) parts.push(`'USE_M5_FEATURES': True`);
+      if (e.USE_M5_REGIME_GATE) parts.push(`'USE_M5_REGIME_GATE': True, 'MIN_EQUITY_EXPOSURE': ${e.MIN_EQUITY_EXPOSURE.toFixed(2)}`);
+      if (e.USE_M5_TAIL_PENALTY) parts.push(`'USE_M5_TAIL_PENALTY': True`);
       return `    {${parts.join(', ')}},`;
     });
     return [
@@ -500,20 +684,31 @@ export const MlControlView: React.FC = () => {
       ...lines,
       ']',
       '',
-      `print(f'Experimentos listos ({len(EXPERIMENTOS)}) en {UNIVERSO} desde {START_DATE}:')`,
+      `print(f'Experimentos v1.4 listos ({len(EXPERIMENTOS)}) en {UNIVERSO} desde {START_DATE}:')`,
       'for e in EXPERIMENTOS:',
       "    print('  -', e['nombre'])",
     ].join('\n');
   }, [competitionType, expQueue, startDate]);
 
   const handleAddCurrentToQueue = () => {
+    const anyV14 =
+      useGvbFtest || useMichaudRef || useMichaudD2 || useM5Features || useM5RegimeGate || useM5TailPenalty;
+    const tagParts: string[] = [];
+    if (useGvbFtest) tagParts.push('GVB');
+    if (useMichaudRef) tagParts.push(refFamily === 'skew_t' ? 'SKEWT' : 'REFT');
+    if (useMichaudD2) tagParts.push('D2');
+    if (useM5Features) tagParts.push('M5F');
+    if (useM5RegimeGate) tagParts.push(`HAM${minEquityExpPct}`);
+    if (useM5TailPenalty) tagParts.push('TAIL');
+    const prefix = anyV14 ? 'v14' : 'v13';
     const allocTag =
       allocMode === 'max_sharpe_mv'
         ? `MV_G${riskAversion.toFixed(1).replace('.', '')}`
         : allocMode === 'blend_gmvp'
           ? `BL${blendMlPct}`
           : `EQ${topKCap}`;
-    const name = `v13_${modelMode === 'ridge' ? 'RIDGE' : 'ENS'}_${allocTag}_${rebalanceStepDays}D`;
+    const v14Suffix = tagParts.length > 0 ? `_${tagParts.join('_')}` : '';
+    const name = `${prefix}_${modelMode === 'ridge' ? 'RIDGE' : 'ENS'}_${allocTag}_${rebalanceStepDays}D${v14Suffix}`;
     setExpQueue((prev) => [
       ...prev,
       {
@@ -530,6 +725,14 @@ export const MlControlView: React.FC = () => {
         TOP_K_CAP: topKCap,
         KAPPA_COST: kappaCost,
         USE_FUNDAMENTALS: useFundamentals,
+        USE_GVB_FTEST: useGvbFtest,
+        USE_MICHAUD_REF: useMichaudRef,
+        REF_FAMILY: refFamily,
+        USE_MICHAUD_D2: useMichaudD2,
+        USE_M5_FEATURES: useM5Features,
+        USE_M5_REGIME_GATE: useM5RegimeGate,
+        MIN_EQUITY_EXPOSURE: minEquityExpPct / 100,
+        USE_M5_TAIL_PENALTY: useM5TailPenalty,
       },
     ]);
   };
@@ -537,7 +740,7 @@ export const MlControlView: React.FC = () => {
   const handleDownloadCustomNotebook = () => {
     setDownloadMsg('');
     try {
-      const nb = JSON.parse(ASSET_CONTENTS['Modulo_9_v1_3_Experimentos.ipynb']) as {
+      const nb = JSON.parse(ASSET_CONTENTS['Modulo_9_v1_4_Experimentos.ipynb']) as {
         cells: Array<{ cell_type: string; source: string[] }>;
       };
       const targetIdx = nb.cells.findIndex(
@@ -549,13 +752,13 @@ export const MlControlView: React.FC = () => {
         nb.cells[targetIdx].source = lines.map((line, i) => (i < lines.length - 1 ? `${line}\n` : line));
       }
       triggerTextDownload(
-        'Modulo_9_v1_3_Experimentos.ipynb',
+        'Modulo_9_v1_4_Experimentos.ipynb',
         JSON.stringify(nb, null, 1),
         'application/x-ipynb+json;charset=utf-8',
       );
-      setDownloadMsg(`Notebook descargado con ${expQueue.length} experimento(s): Modulo_9_v1_3_Experimentos.ipynb`);
+      setDownloadMsg(`Notebook v1.4 descargado con ${expQueue.length} experimento(s): Modulo_9_v1_4_Experimentos.ipynb`);
     } catch {
-      setDownloadMsg('No se pudo generar el notebook personalizado.');
+      setDownloadMsg('No se pudo generar el notebook v1.4 personalizado.');
     }
   };
 
@@ -575,11 +778,19 @@ export const MlControlView: React.FC = () => {
         [/^U_MAX\s*=\s*.+$/m, `U_MAX = ${(uMaxPct / 100).toFixed(3)}               # Tope máximo por activo`],
         [/^TOP_K_CAP\s*=\s*.+$/m, `TOP_K_CAP = ${topKCap}              # Máximo de posiciones activas`],
         [/^KAPPA_COST\s*=\s*.+$/m, `KAPPA_COST = ${kappaCost.toFixed(1)}            # Multiplicador de fricción 4% * ATR(14) / P`],
-        [/^ALLOC_MODE\s*=\s*.+$/m, `ALLOC_MODE = "${allocMode}"  # Configurado desde Centro ML v1.3`],
-        [/^RISK_AVERSION\s*=\s*.+$/m, `RISK_AVERSION = ${riskAversion.toFixed(1)}         # Aversión al riesgo γ en optimizador MV`],
-        [/^TURNOVER_PENALTY\s*=\s*.+$/m, `TURNOVER_PENALTY = ${turnoverPenalty.toFixed(1)}      # Multiplicador costo 4%*ATR/P en MV`],
+        [/^ALLOC_MODE\s*=\s*.+$/m, `ALLOC_MODE = "${allocMode}"  # Configurado desde Centro ML v1.4`],
+        [/^RISK_AVERSION\s*=\s*.+$/m, `RISK_AVERSION = ${riskAversion.toFixed(1)}         # Nivel de defensa ante caídas`],
+        [/^TURNOVER_PENALTY\s*=\s*.+$/m, `TURNOVER_PENALTY = ${turnoverPenalty.toFixed(1)}      # Freno a cambios caros por comisiones`],
         [/^SIGNAL_BLEND_GMVP\s*=\s*.+$/m, `SIGNAL_BLEND_GMVP = ${(blendMlPct / 100).toFixed(2)}    # Peso de señal ML vs GMVP`],
-        [/^TURNOVER_SMOOTH\s*=\s*.+$/m, `TURNOVER_SMOOTH = ${(turnoverSmoothPct / 100).toFixed(2)}      # Fracción de cartera nueva en cada rebalanceo`],
+        [/^TURNOVER_SMOOTH\s*=\s*.+$/m, `TURNOVER_SMOOTH = ${(turnoverSmoothPct / 100).toFixed(2)}      # Velocidad de ajuste al cambiar cartera`],
+        [/^USE_GVB_FTEST\s*=\s*.+$/m, `USE_GVB_FTEST = ${useGvbFtest ? 'True' : 'False'}         # Prueba F + matriz Q (M6)`],
+        [/^USE_MICHAUD_REF\s*=\s*.+$/m, `USE_MICHAUD_REF = ${useMichaudRef ? 'True' : 'False'}       # Frontera elíptica Michaud REF (M6)`],
+        [/^REF_FAMILY\s*=\s*.+$/m, `REF_FAMILY = "${refFamily}"              # "t" o "skew_t"`],
+        [/^USE_MICHAUD_D2\s*=\s*.+$/m, `USE_MICHAUD_D2 = ${useMichaudD2 ? 'True' : 'False'}        # Rebalanceo estadístico d2 (M6)`],
+        [/^USE_M5_FEATURES\s*=\s*.+$/m, `USE_M5_FEATURES = ${useM5Features ? 'True' : 'False'}       # Señales Runs + asAR/SETAR (M5)`],
+        [/^USE_M5_REGIME_GATE\s*=\s*.+$/m, `USE_M5_REGIME_GATE = ${useM5RegimeGate ? 'True' : 'False'}    # Freno de régimen Hamilton (M5)`],
+        [/^MIN_EQUITY_EXPOSURE\s*=\s*.+$/m, `MIN_EQUITY_EXPOSURE = ${(minEquityExpPct / 100).toFixed(2)}    # Exposición mínima en crisis`],
+        [/^USE_M5_TAIL_PENALTY\s*=\s*.+$/m, `USE_M5_TAIL_PENALTY = ${useM5TailPenalty ? 'True' : 'False'}   # Control de colas EVT/GPD + HDR + GIRF (M5)`],
         [/start_date\s*=\s*"[^"]+"/, `start_date="${startDate}"`],
       ];
 
@@ -588,7 +799,7 @@ export const MlControlView: React.FC = () => {
       }
 
       triggerTextDownload('strategy_quantiacs_ml.py', src, 'text/x-python;charset=utf-8');
-      setDownloadMsg(`Archivo descargado: strategy_quantiacs_ml.py v1.3 (${allocMode})`);
+      setDownloadMsg(`Archivo descargado: strategy_quantiacs_ml.py v1.4 (${allocMode}${activeV14Tags.length > 0 ? ` · ${activeV14Tags.length} módulo(s) M5/M6` : ' · base v1.3'})`);
     } catch {
       setDownloadMsg('No se pudo generar strategy_quantiacs_ml.py.');
     } finally {
@@ -1000,14 +1211,149 @@ export const MlControlView: React.FC = () => {
               <span className="text-[11px] text-slate-500">Valores más bajos reducen rotación y costos en Quantiacs.</span>
             </label>
           </div>
+
+          {/* v1.4 Modular M6 & M5 switches */}
+          <div className="pt-4 border-t border-slate-100 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold text-slate-900">Módulos avanzados v1.4 (interruptores independientes)</h3>
+                <p className="text-[11px] text-slate-500">
+                  Apagados por defecto para conservar tu base v1.3 (<span className="font-mono">Sharpe 1.0540</span>). Activa uno a la vez para medir su aporte real.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <label className="flex items-start gap-2.5 p-2.5 rounded-md border border-slate-200 bg-slate-50/70 hover:bg-slate-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useGvbFtest}
+                  onChange={(e) => setUseGvbFtest(e.target.checked)}
+                  className="mt-0.5 accent-teal-700"
+                />
+                <span>
+                  <span className="block font-medium text-slate-900">Prueba F + matriz Q (M6)</span>
+                  <span className="block text-[11px] text-slate-500">Si la ventaja no es significativa, protege en mínima volatilidad.</span>
+                </span>
+              </label>
+
+              <div className="p-2.5 rounded-md border border-slate-200 bg-slate-50/70 space-y-2">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={useMichaudRef}
+                    onChange={(e) => setUseMichaudRef(e.target.checked)}
+                    className="mt-0.5 accent-teal-700"
+                  />
+                  <span>
+                    <span className="block font-medium text-slate-900">Frontera elíptica Michaud REF (M6)</span>
+                    <span className="block text-[11px] text-slate-500">Promedia 60 carteras remuestreadas con colas pesadas.</span>
+                  </span>
+                </label>
+                {useMichaudRef && (
+                  <div className="flex items-center gap-1 pl-6">
+                    <button
+                      type="button"
+                      onClick={() => setRefFamily('t')}
+                      className={`px-2 py-0.5 text-[11px] rounded border ${
+                        refFamily === 't' ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      t-Student
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRefFamily('skew_t')}
+                      className={`px-2 py-0.5 text-[11px] rounded border ${
+                        refFamily === 'skew_t' ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      Skew-t
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <label className="flex items-start gap-2.5 p-2.5 rounded-md border border-slate-200 bg-slate-50/70 hover:bg-slate-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useMichaudD2}
+                  onChange={(e) => setUseMichaudD2(e.target.checked)}
+                  className="mt-0.5 accent-teal-700"
+                />
+                <span>
+                  <span className="block font-medium text-slate-900">Rebalanceo estadístico d2 (M6)</span>
+                  <span className="block text-[11px] text-slate-500">Solo cambia la cartera cuando el cambio supera el ruido.</span>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 p-2.5 rounded-md border border-slate-200 bg-slate-50/70 hover:bg-slate-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useM5Features}
+                  onChange={(e) => setUseM5Features(e.target.checked)}
+                  className="mt-0.5 accent-teal-700"
+                />
+                <span>
+                  <span className="block font-medium text-slate-900">Señales Runs + asAR/SETAR (M5)</span>
+                  <span className="block text-[11px] text-slate-500">Suma rachas y asimetría al entrenamiento del modelo ML.</span>
+                </span>
+              </label>
+
+              <div className="p-2.5 rounded-md border border-slate-200 bg-slate-50/70 space-y-2">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={useM5RegimeGate}
+                    onChange={(e) => setUseM5RegimeGate(e.target.checked)}
+                    className="mt-0.5 accent-teal-700"
+                  />
+                  <span>
+                    <span className="block font-medium text-slate-900">Freno de régimen Hamilton (M5)</span>
+                    <span className="block text-[11px] text-slate-500">Detecta alta volatilidad y reduce riesgo/exposición.</span>
+                  </span>
+                </label>
+                {useM5RegimeGate && (
+                  <div className="pl-6">
+                    <div className="flex justify-between text-[11px] text-slate-600 mb-0.5">
+                      <span>Exposición mínima en crisis</span>
+                      <span className="font-mono text-slate-900">{minEquityExpPct}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={35}
+                      max={100}
+                      step={5}
+                      value={minEquityExpPct}
+                      onChange={(e) => setMinEquityExpPct(Number(e.target.value))}
+                      className="w-full accent-teal-700 cursor-pointer"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <label className="flex items-start gap-2.5 p-2.5 rounded-md border border-slate-200 bg-slate-50/70 hover:bg-slate-50 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useM5TailPenalty}
+                  onChange={(e) => setUseM5TailPenalty(e.target.checked)}
+                  className="mt-0.5 accent-teal-700"
+                />
+                <span>
+                  <span className="block font-medium text-slate-900">Control de colas EVT/GPD + GIRF + HDR (M5)</span>
+                  <span className="block text-[11px] text-slate-500">Recorta peso máximo en acciones bimodales o de cola extrema.</span>
+                </span>
+              </label>
+            </div>
+          </div>
         </div>
 
         {/* Download Summary Panel */}
         <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between space-y-5">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Tu archivo listo (v1.3)</h2>
+            <h2 className="text-base font-semibold text-slate-900">Tu archivo listo (v1.4)</h2>
             <p className="text-xs text-slate-500 mt-1">
-              Genera una copia exacta con tu configuración actual o agrégala a tu cola de experimentos.
+              Genera una copia exacta con tu configuración actual o agrégala a tu cola de ablación.
             </p>
             <div className="mt-4 divide-y divide-slate-100 text-xs">
               <div className="py-2 flex justify-between"><span className="text-slate-600">Universo Quantiacs</span><span className="font-mono text-slate-900">{competitionType === 'stocks_nasdaq100' ? 'Nasdaq 100' : 'S&P 500'}</span></div>
@@ -1018,13 +1364,19 @@ export const MlControlView: React.FC = () => {
               <div className="py-2 flex justify-between"><span className="text-slate-600">Frecuencia de rebalanceo</span><span className="font-mono text-slate-900">cada {rebalanceStepDays}d</span></div>
               <div className="py-2 flex justify-between"><span className="text-slate-600">Horizonte de predicción</span><span className="font-mono text-slate-900">{horizonDays}d</span></div>
               <div className="py-2 flex justify-between"><span className="text-slate-600">Máximo empresas / peso</span><span className="font-mono text-slate-900">≤{topKCap} · {uMaxPct}%</span></div>
+              <div className="py-2 flex justify-between gap-2">
+                <span className="text-slate-600 shrink-0">Módulos v1.4</span>
+                <span className="font-medium text-right text-slate-900">
+                  {activeV14Tags.length === 0 ? 'Base v1.3 (ninguno)' : activeV14Tags.join(' · ')}
+                </span>
+              </div>
             </div>
           </div>
 
           <div className="space-y-2.5">
             {matchingPastRun && (
               <div className="text-[11px] leading-snug text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-                Ya ejecutaste esta configuración exacta: <strong className="font-mono">{matchingPastRun.name}</strong> (Sharpe Quantiacs <strong>{matchingPastRun.sharpe.toFixed(4)}</strong>). Cambia un parámetro si quieres probar algo nuevo.
+                Ya ejecutaste esta configuración exacta: <strong className="font-mono">{matchingPastRun.name}</strong> (Sharpe Quantiacs <strong>{matchingPastRun.sharpe.toFixed(4)}</strong>). Activa un módulo v1.4 o cambia un parámetro para probar algo nuevo.
               </div>
             )}
             <button
@@ -1041,7 +1393,7 @@ export const MlControlView: React.FC = () => {
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors disabled:opacity-60"
             >
               <Download className="w-4 h-4" />
-              {downloading ? 'Generando...' : 'Descargar strategy_quantiacs_ml.py (v1.3)'}
+              {downloading ? 'Generando...' : 'Descargar strategy_quantiacs_ml.py (v1.4)'}
             </button>
             {downloadMsg && (
               <p className="text-xs text-teal-800 font-medium">{downloadMsg}</p>
@@ -1053,7 +1405,15 @@ export const MlControlView: React.FC = () => {
                 className="inline-flex items-center gap-1.5 font-medium text-teal-800 hover:text-teal-900"
               >
                 <FileCode2 className="w-3.5 h-3.5" />
-                Descargar Notebook v1.3 con tu cola ({expQueue.length}) (.ipynb)
+                Descargar Notebook v1.4 con tu cola ({expQueue.length}) (.ipynb)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadAsset('Modulo_9_v1_3_Experimentos.ipynb', 'application/x-ipynb+json;charset=utf-8')}
+                className="inline-flex items-center gap-1.5 text-slate-600 hover:text-teal-800"
+              >
+                <FileCode2 className="w-3.5 h-3.5" />
+                Descargar Notebook M9 v1.3 (.ipynb)
               </button>
               <button
                 type="button"
@@ -1132,6 +1492,12 @@ export const MlControlView: React.FC = () => {
                       {item.ALLOC_MODE === 'max_sharpe_mv'
                         ? ` · defensa ${item.RISK_AVERSION.toFixed(1)} · freno ${item.TURNOVER_PENALTY.toFixed(1)}×`
                         : ''}
+                      {item.USE_GVB_FTEST ? ' · Prueba F (Q)' : ''}
+                      {item.USE_MICHAUD_REF ? ` · REF ${item.REF_FAMILY === 'skew_t' ? 'Skew-t' : 't-Student'}` : ''}
+                      {item.USE_MICHAUD_D2 ? ' · Rebalanceo d2' : ''}
+                      {item.USE_M5_FEATURES ? ' · Runs+asAR' : ''}
+                      {item.USE_M5_REGIME_GATE ? ` · Hamilton (${Math.round(item.MIN_EQUITY_EXPOSURE * 100)}%)` : ''}
+                      {item.USE_M5_TAIL_PENALTY ? ' · Colas EVT/HDR/GIRF' : ''}
                     </span>
                     {past && (
                       <span className="text-[11px] font-medium text-amber-900 bg-amber-100 border border-amber-200 rounded px-1.5 py-0.5">

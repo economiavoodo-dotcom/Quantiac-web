@@ -393,3 +393,391 @@ export function downloadCsv(filename: string, headers: string[], rows: (string |
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
+
+export interface DcfScenarioSummary {
+  name: 'Bear' | 'Base' | 'Bull';
+  growthStage1Pct: number;
+  operatingMarginPct: number;
+  waccPct: number;
+  intrinsicPrice: number;
+  upsidePct: number;
+  classification: DcfOutput['classification'];
+}
+
+export function computeDcfScenarios(inp: DcfInputs): DcfScenarioSummary[] {
+  const configs: Array<{
+    name: 'Bear' | 'Base' | 'Bull';
+    dg: number;
+    dm: number;
+    dw: number;
+  }> = [
+    { name: 'Bear', dg: -0.04, dm: -0.025, dw: 0.0125 },
+    { name: 'Base', dg: 0, dm: 0, dw: 0 },
+    { name: 'Bull', dg: 0.04, dm: 0.025, dw: -0.0075 },
+  ];
+
+  return configs.map((c) => {
+    const g1 = Math.max(-0.15, Math.min(0.35, inp.growthStage1 + c.dg));
+    const margin = Math.max(0.02, Math.min(0.65, inp.operatingMargin + c.dm));
+    const wacc = Math.max(0.045, Math.min(0.2, inp.wacc + c.dw));
+    const out = computeThreeStageDcf({
+      ...inp,
+      growthStage1: g1,
+      operatingMargin: margin,
+      wacc,
+    });
+    return {
+      name: c.name,
+      growthStage1Pct: g1 * 100,
+      operatingMarginPct: margin * 100,
+      waccPct: wacc * 100,
+      intrinsicPrice: out.intrinsicPrice,
+      upsidePct: out.upsidePct,
+      classification: out.classification,
+    };
+  });
+}
+
+export function computeDcfSensitivityMatrix(
+  inp: DcfInputs,
+): { waccAxis: number[]; gInfAxis: number[]; cells: number[][] } {
+  const waccAxis = [-0.015, -0.0075, 0, 0.0075, 0.015].map((d) =>
+    Number(Math.max(0.045, inp.wacc + d).toFixed(4)),
+  );
+  const gInfAxis = [-0.01, -0.005, 0, 0.005, 0.01].map((d) =>
+    Number(Math.max(0.005, Math.min(0.045, inp.terminalGrowth + d)).toFixed(4)),
+  );
+  const cells = waccAxis.map((w) =>
+    gInfAxis.map((gInf) => {
+      const out = computeThreeStageDcf({ ...inp, wacc: w, terminalGrowth: gInf });
+      return out.upsidePct;
+    }),
+  );
+  return { waccAxis, gInfAxis, cells };
+}
+
+export function computeReverseDcfMatrix(
+  base: Omit<DcfInputs, 'growthStage1' | 'wacc' | 'marketPrice'>,
+  centerWacc: number,
+  centerPrice: number,
+): { waccAxis: number[]; priceAxis: number[]; cells: number[][] } {
+  const waccAxis = [-0.015, -0.0075, 0, 0.0075, 0.015].map((d) =>
+    Number(Math.max(0.05, centerWacc + d).toFixed(4)),
+  );
+  const priceAxis = [0.8, 0.9, 1.0, 1.1, 1.2].map((mult) =>
+    Number((Math.max(1, centerPrice) * mult).toFixed(2)),
+  );
+  const cells = waccAxis.map((w) =>
+    priceAxis.map((p) => {
+      const res = solveImpliedGrowth({ ...base, wacc: w, marketPrice: p });
+      return res.impliedGrowth * 100;
+    }),
+  );
+  return { waccAxis, priceAxis, cells };
+}
+
+export function parseCsvObjects(text: string): Record<string, string>[] {
+  const cleaned = text.replace(/^\uFEFF/, '').trim();
+  if (!cleaned) return [];
+  const lines = cleaned.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 2) return [];
+
+  const splitLine = (line: string): string[] => {
+    const out: string[] = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === ',' && !inQuotes) {
+        out.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur.trim());
+    return out;
+  };
+
+  // Support semicolon-delimited exports too if no commas appear in header
+  const headerLine = lines[0];
+  const sep = headerLine.includes(',') ? ',' : headerLine.includes(';') ? ';' : ',';
+  const parseRow = (line: string) =>
+    sep === ',' ? splitLine(line) : line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+
+  const headers = parseRow(headerLine).map((h) => h.trim());
+  const rows: Record<string, string>[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = parseRow(lines[i]);
+    const obj: Record<string, string> = {};
+    headers.forEach((h, idx) => {
+      obj[h] = cols[idx] ?? '';
+    });
+    rows.push(obj);
+  }
+  return rows;
+}
+
+export function pickNum(row: Record<string, string>, keys: string[]): number | undefined {
+  const lowerMap = new Map<string, string>();
+  Object.entries(row).forEach(([k, v]) => lowerMap.set(k.toLowerCase(), v));
+  for (const k of keys) {
+    const raw = lowerMap.get(k.toLowerCase());
+    if (raw === undefined || raw === '') continue;
+    const n = Number(raw.replace(/[$,%\s]/g, ''));
+    if (Number.isFinite(n)) return n;
+  }
+  return undefined;
+}
+
+export function pickStr(row: Record<string, string>, keys: string[]): string | undefined {
+  const lowerMap = new Map<string, string>();
+  Object.entries(row).forEach(([k, v]) => lowerMap.set(k.toLowerCase(), v));
+  for (const k of keys) {
+    const raw = lowerMap.get(k.toLowerCase());
+    if (raw !== undefined && raw.trim() !== '') return raw.trim();
+  }
+  return undefined;
+}
+
+export interface PriceSeriesAnalysis {
+  label: string;
+  nObs: number;
+  startDate: string;
+  endDate: string;
+  lastClose: number;
+  annualVolPct: number;
+  atr14Pct: number;
+  hasOhlc: boolean;
+  runsObserved: number;
+  runsExpected: number;
+  runsZ: number;
+  runsPVal: number;
+  phi1Pos: number;
+  phi1Neg: number;
+  sig1Pos: number;
+  sig1Neg: number;
+  kappaSigma: number;
+  es95Pct: number;
+  es95Atr: number;
+  maxDdPct: number;
+  p11Approx: number;
+  asArVerdict: string;
+}
+
+function olsSlope(xs: number[], ys: number[]): { slope: number; residStd: number } {
+  const n = xs.length;
+  if (n < 10) return { slope: 0, residStd: 0 };
+  let mx = 0;
+  let my = 0;
+  for (let i = 0; i < n; i++) {
+    mx += xs[i];
+    my += ys[i];
+  }
+  mx /= n;
+  my /= n;
+  let num = 0;
+  let den = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = xs[i] - mx;
+    num += dx * (ys[i] - my);
+    den += dx * dx;
+  }
+  const slope = den > 1e-12 ? num / den : 0;
+  const intercept = my - slope * mx;
+  let ss = 0;
+  for (let i = 0; i < n; i++) {
+    const e = ys[i] - (intercept + slope * xs[i]);
+    ss += e * e;
+  }
+  const residStd = Math.sqrt(ss / Math.max(n - 2, 1));
+  return { slope, residStd };
+}
+
+export function analyzePriceSeries(
+  rows: Record<string, string>[],
+  label: string,
+): PriceSeriesAnalysis | null {
+  if (rows.length < 35) return null;
+
+  const parsed: Array<{ date: string; close: number; high?: number; low?: number }> = [];
+  for (const r of rows) {
+    const close = pickNum(r, ['close', 'adj close', 'adj_close', 'precio', 'price', 'c']);
+    if (close === undefined || close <= 0) continue;
+    const high = pickNum(r, ['high', 'max', 'h']);
+    const low = pickNum(r, ['low', 'min', 'l']);
+    const date = pickStr(r, ['date', 'fecha', 'time', 'timestamp', 'datetime']) ?? `#${parsed.length + 1}`;
+    parsed.push({ date, close, high, low });
+  }
+  if (parsed.length < 35) return null;
+
+  // Ensure chronological order if dates parse cleanly
+  const d0 = Date.parse(parsed[0].date);
+  const dLast = Date.parse(parsed[parsed.length - 1].date);
+  if (Number.isFinite(d0) && Number.isFinite(dLast) && d0 > dLast) {
+    parsed.reverse();
+  }
+
+  const hasOhlc = parsed.filter((p) => p.high !== undefined && p.low !== undefined).length > parsed.length * 0.8;
+  const rets: number[] = [];
+  for (let i = 1; i < parsed.length; i++) {
+    rets.push(Math.log(parsed[i].close / parsed[i - 1].close));
+  }
+  const n = rets.length;
+  const mean = rets.reduce((a, b) => a + b, 0) / n;
+  const varD = rets.reduce((a, b) => a + (b - mean) * (b - mean), 0) / Math.max(n - 1, 1);
+  const stdD = Math.sqrt(Math.max(varD, 1e-12));
+  const annualVolPct = stdD * Math.sqrt(252) * 100;
+
+  // Wilder ATR(14) (true OHLC when present, close-to-close proxy otherwise)
+  let atr = hasOhlc && parsed[0].high !== undefined && parsed[0].low !== undefined
+    ? Math.max(parsed[0].high - parsed[0].low, 1e-6)
+    : Math.abs(parsed[1].close - parsed[0].close);
+  for (let i = 1; i < parsed.length; i++) {
+    const prevC = parsed[i - 1].close;
+    const tr =
+      hasOhlc && parsed[i].high !== undefined && parsed[i].low !== undefined
+        ? Math.max(
+            parsed[i].high! - parsed[i].low!,
+            Math.abs(parsed[i].high! - prevC),
+            Math.abs(parsed[i].low! - prevC),
+          )
+        : Math.abs(parsed[i].close - prevC);
+    atr = (1 - 1 / 14) * atr + (1 / 14) * tr;
+  }
+  const lastClose = parsed[parsed.length - 1].close;
+  const atr14Pct = (atr / Math.max(lastClose, 1e-6)) * 100;
+
+  // Max Drawdown
+  let peak = parsed[0].close;
+  let maxDd = 0;
+  for (const p of parsed) {
+    if (p.close > peak) peak = p.close;
+    const dd = (p.close - peak) / peak;
+    if (dd < maxDd) maxDd = dd;
+  }
+
+  // Wald-Wolfowitz Runs Test around 0
+  const signs = rets.map((r) => (r >= 0 ? 1 : -1));
+  const nPos = signs.filter((s) => s > 0).length;
+  const nNeg = signs.length - nPos;
+  let runs = 1;
+  for (let i = 1; i < signs.length; i++) {
+    if (signs[i] !== signs[i - 1]) runs++;
+  }
+  const expectedRuns = nPos > 0 && nNeg > 0 ? (2 * nPos * nNeg) / (nPos + nNeg) + 1 : 1;
+  const denomVar = (nPos + nNeg) * (nPos + nNeg) * (nPos + nNeg - 1);
+  const runsVar =
+    denomVar > 0
+      ? (2 * nPos * nNeg * (2 * nPos * nNeg - nPos - nNeg)) / denomVar
+      : 1;
+  const runsZ = runsVar > 1e-9 ? (runs - expectedRuns) / Math.sqrt(runsVar) : 0;
+  const runsPVal = 2 * (1 - normCdf(Math.abs(runsZ)));
+
+  // Threshold AR(1) / asAR(1) conditioned on sign of r_{t-1}
+  const xp: number[] = [];
+  const yp: number[] = [];
+  const xn: number[] = [];
+  const yn: number[] = [];
+  for (let i = 1; i < rets.length; i++) {
+    if (rets[i - 1] >= 0) {
+      xp.push(rets[i - 1]);
+      yp.push(rets[i]);
+    } else {
+      xn.push(rets[i - 1]);
+      yn.push(rets[i]);
+    }
+  }
+  const posFit = olsSlope(xp, yp);
+  const negFit = olsSlope(xn, yn);
+  const phi1Pos = Number(Math.max(-0.4, Math.min(0.4, posFit.slope)).toFixed(4));
+  const phi1Neg = Number(Math.max(-0.4, Math.min(0.4, negFit.slope)).toFixed(4));
+  const sig1Pos = Number(Math.max(0.0005, posFit.residStd).toFixed(4));
+  const sig1Neg = Number(Math.max(0.0005, negFit.residStd).toFixed(4));
+
+  // Tail Expected Shortfall at 95% (loss side)
+  const losses = rets.map((r) => -r).sort((a, b) => a - b);
+  const qIdx = Math.floor(losses.length * 0.95);
+  const tail = losses.slice(qIdx);
+  const es95 = tail.length > 0 ? tail.reduce((a, b) => a + b, 0) / tail.length : 0;
+  const es95Pct = es95 * 100;
+  const es95Atr = es95 / Math.max(atr14Pct / 100, 1e-4);
+
+  // Regime persistence proxy using rolling 20-day volatility vs median
+  const rollVols: number[] = [];
+  for (let i = 20; i <= rets.length; i++) {
+    const win = rets.slice(i - 20, i);
+    const mw = win.reduce((a, b) => a + b, 0) / win.length;
+    const vw = win.reduce((a, b) => a + (b - mw) * (b - mw), 0) / win.length;
+    rollVols.push(Math.sqrt(vw));
+  }
+  const sortedVol = [...rollVols].sort((a, b) => a - b);
+  const medVol = sortedVol[Math.floor(sortedVol.length / 2)] ?? stdD;
+  const states = rollVols.map((v) => (v <= medVol * 1.15 ? 1 : 0)); // 1 = calm/trend, 0 = stress
+  let stayCalm = 0;
+  let totalCalm = 0;
+  let calmSum = 0;
+  let calmCnt = 0;
+  let stressSum = 0;
+  let stressCnt = 0;
+  for (let i = 0; i < states.length; i++) {
+    if (states[i] === 1) {
+      calmSum += rollVols[i];
+      calmCnt++;
+      if (i + 1 < states.length) {
+        totalCalm++;
+        if (states[i + 1] === 1) stayCalm++;
+      }
+    } else {
+      stressSum += rollVols[i];
+      stressCnt++;
+    }
+  }
+  const p11Approx = totalCalm > 5 ? Math.max(0.7, Math.min(0.99, stayCalm / totalCalm)) : 0.92;
+  const kappaSigma =
+    calmCnt > 0 && stressCnt > 0
+      ? Math.max(1.0, Math.min(3.0, stressSum / stressCnt / Math.max(calmSum / calmCnt, 1e-6)))
+      : 1.5;
+
+  const asArVerdict =
+    runsZ < -1.96
+      ? 'PERSISTENCIA_SIGNIFICATIVA'
+      : runsZ > 1.96
+        ? 'REVERSION_SIGNIFICATIVA'
+        : Math.abs(phi1Neg) > Math.abs(phi1Pos) + 0.05
+          ? 'LEVERAGE_ASIMETRICO'
+          : 'RUIDO_MIXTO';
+
+  return {
+    label,
+    nObs: parsed.length,
+    startDate: parsed[0].date,
+    endDate: parsed[parsed.length - 1].date,
+    lastClose,
+    annualVolPct,
+    atr14Pct,
+    hasOhlc,
+    runsObserved: runs,
+    runsExpected: expectedRuns,
+    runsZ,
+    runsPVal,
+    phi1Pos,
+    phi1Neg,
+    sig1Pos,
+    sig1Neg,
+    kappaSigma,
+    es95Pct,
+    es95Atr,
+    maxDdPct: maxDd * 100,
+    p11Approx,
+    asArVerdict,
+  };
+}
+

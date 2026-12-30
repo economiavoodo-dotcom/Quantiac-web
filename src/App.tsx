@@ -12,7 +12,7 @@ import {
   Download,
   Cpu,
 } from 'lucide-react';
-import { M6_M7_POSITIONS, type ModuleId } from './data/quanticData';
+import { M6_M7_POSITIONS, type ActiveCompanyPayload, type ModuleId } from './data/quanticData';
 import { downloadCsv } from './lib/quantMath';
 import { OverviewView } from './components/OverviewView';
 import { FundamentalView } from './components/FundamentalView';
@@ -31,7 +31,7 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'overview', label: 'Resumen Pipeline', tag: 'M1–M8', icon: LayoutDashboard },
+  { id: 'overview', label: 'Resumen Pipeline', tag: 'M1–M9', icon: LayoutDashboard },
   { id: 'm1_m2', label: 'Selección y Valoración', tag: 'M1–M2', icon: Layers },
   { id: 'm3_m4', label: 'Markov y Reverse DCF', tag: 'M3–M4', icon: GitBranch },
   { id: 'm5', label: 'Filtro Econométrico', tag: 'M5', icon: Activity },
@@ -44,6 +44,7 @@ const NAV_ITEMS: NavItem[] = [
 export default function App() {
   const [activeModule, setActiveModule] = useState<ModuleId>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeCompany, setActiveCompany] = useState<ActiveCompanyPayload | null>(null);
 
   const currentNav = NAV_ITEMS.find((n) => n.id === activeModule) ?? NAV_ITEMS[0];
 
@@ -60,20 +61,53 @@ export default function App() {
     );
   };
 
+  const openModuleWithCompany = (id: ModuleId, company: ActiveCompanyPayload) => {
+    setActiveCompany(company);
+    setActiveModule(id);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const renderContent = () => {
     switch (activeModule) {
       case 'overview':
         return <OverviewView onSelectModule={setActiveModule} />;
       case 'm1_m2':
-        return <FundamentalView />;
+        return (
+          <FundamentalView
+            activeCompany={activeCompany}
+            onSendToStochastic={(payload) => openModuleWithCompany('m3_m4', payload)}
+            onSendToEconometric={(payload) => openModuleWithCompany('m5', payload)}
+          />
+        );
       case 'm3_m4':
-        return <StochasticView />;
+        return (
+          <StochasticView
+            activeCompany={activeCompany}
+            onSelectCompany={setActiveCompany}
+            onSendToEconometric={(payload) => openModuleWithCompany('m5', payload)}
+            onSendToTechnical={(payload) => openModuleWithCompany('m7', payload)}
+          />
+        );
       case 'm5':
-        return <EconometricView />;
+        return (
+          <EconometricView
+            activeCompany={activeCompany}
+            onSelectCompany={setActiveCompany}
+            onSendToStochastic={(payload) => openModuleWithCompany('m3_m4', payload)}
+            onSendToTechnical={(payload) => openModuleWithCompany('m7', payload)}
+          />
+        );
       case 'm6':
         return <PortfolioView />;
       case 'm7':
-        return <TechnicalView />;
+        return (
+          <TechnicalView
+            activeCompany={activeCompany}
+            onSendToEconometric={(payload) => openModuleWithCompany('m5', payload)}
+            onSendToStochastic={(payload) => openModuleWithCompany('m3_m4', payload)}
+          />
+        );
       case 'm8':
         return <BacktestView />;
       case 'm9_ml':
@@ -130,9 +164,16 @@ export default function App() {
           })}
         </nav>
 
-        <div className="px-6 py-4 border-t border-slate-200 text-xs text-slate-500">
+        <div className="px-6 py-4 border-t border-slate-200 text-xs text-slate-500 space-y-1.5">
           <div className="font-medium text-slate-700">Origen del snapshot</div>
-          <div className="mt-1">8 notebooks ejecutados · Corte 2026-12-18</div>
+          <div>M1–M8 notebooks · Corte 2026-12-18</div>
+          <div>M9 v1.4 · Base NDX 20a (Sharpe 1.054)</div>
+          {activeCompany && (
+            <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between">
+              <span className="text-slate-500">Activo en estudio</span>
+              <span className="font-mono font-semibold text-teal-700">{activeCompany.ticker}</span>
+            </div>
+          )}
         </div>
       </aside>
 

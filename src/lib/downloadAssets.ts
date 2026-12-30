@@ -3,6 +3,7 @@ import entrenarMlCausalReal from '../../entrenar_ml_causal_real.py?raw';
 import buildPanelPitM1 from '../../build_panel_pit_m1.py?raw';
 import modulo9V12Notebook from '../../Modulo_9_v1_2_Limpio.ipynb?raw';
 import modulo9V13Notebook from '../../Modulo_9_v1_3_Experimentos.ipynb?raw';
+import modulo9V14Notebook from '../../Modulo_9_v1_4_Experimentos.ipynb?raw';
 import readmeGuiaQuantic from '../../README_GUIA_QUANTIC.md?raw';
 
 export const ASSET_CONTENTS = {
@@ -11,6 +12,7 @@ export const ASSET_CONTENTS = {
   'build_panel_pit_m1.py': buildPanelPitM1,
   'Modulo_9_v1_2_Limpio.ipynb': modulo9V12Notebook,
   'Modulo_9_v1_3_Experimentos.ipynb': modulo9V13Notebook,
+  'Modulo_9_v1_4_Experimentos.ipynb': modulo9V14Notebook,
   'README_GUIA_QUANTIC.md': readmeGuiaQuantic,
 } as const;
 

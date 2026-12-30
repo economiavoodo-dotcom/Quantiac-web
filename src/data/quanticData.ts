@@ -1080,3 +1080,124 @@ def strategy(data):
 
     return xr.DataArray(weights, coords=[assets], dims=["asset"])
 `;
+
+// Real Top-10 rows extracted verbatim from Modulo_3_Puentes_Markov_v1_0.ipynb stdout (cell 5)
+export interface M3CompanyRow {
+  ticker: string;
+  price0: number;
+  intrinsicPrice: number;
+  upsidePct: number; // decimal
+  regime: string;
+  sigmaEffAnnual: number; // decimal
+  mcPConvTerminal: number; // decimal
+  brEstMaeP50: number; // decimal
+  brEstMaeP10: number; // decimal
+  brEstPStop: number; // decimal
+  brDinPStop: number; // decimal
+  diagnosis: string;
+}
+
+export const M3_TOP_COMPANIES: M3CompanyRow[] = [
+  { ticker: 'WDC', price0: 365.1, intrinsicPrice: 420.93, upsidePct: 0.1529, regime: 'NORMAL', sigmaEffAnnual: 0.6922, mcPConvTerminal: 0.5767, brEstMaeP50: -0.2578, brEstMaeP10: -0.478, brEstPStop: 0.6972, brDinPStop: 0.857, diagnosis: 'RIESGO_REVISAR_MODELO' },
+  { ticker: 'TPR', price0: 121.13, intrinsicPrice: 145.85, upsidePct: 0.2041, regime: 'BAJA_VOL', sigmaEffAnnual: 0.3997, mcPConvTerminal: 0.4829, brEstMaeP50: -0.1288, brEstMaeP10: -0.2782, brEstPStop: 0.318, brDinPStop: 0.4892, diagnosis: 'SUBVAL_ALTA_TURBULENCIA' },
+  { ticker: 'MU', price0: 806.37, intrinsicPrice: 1024.82, upsidePct: 0.2709, regime: 'ESTRES', sigmaEffAnnual: 0.7303, mcPConvTerminal: 0.4577, brEstMaeP50: -0.2436, brEstMaeP10: -0.4766, brEstPStop: 0.6635, brDinPStop: 0.7428, diagnosis: 'SUBVAL_ALTA_TURBULENCIA' },
+  { ticker: 'MO', price0: 76.39, intrinsicPrice: 89.23, upsidePct: 0.1681, regime: 'NORMAL', sigmaEffAnnual: 0.2227, mcPConvTerminal: 0.4454, brEstMaeP50: -0.061, brEstMaeP10: -0.1534, brEstPStop: 0.0381, brDinPStop: 0.2647, diagnosis: 'POSIBLE_VALUE_TRAP' },
+  { ticker: 'CAH', price0: 268.2, intrinsicPrice: 327.55, upsidePct: 0.2213, regime: 'NORMAL', sigmaEffAnnual: 0.25, mcPConvTerminal: 0.4389, brEstMaeP50: -0.0625, brEstMaeP10: -0.1594, brEstPStop: 0.0505, brDinPStop: 0.4808, diagnosis: 'POSIBLE_VALUE_TRAP' },
+  { ticker: 'AVGO', price0: 391.05, intrinsicPrice: 463.22, upsidePct: 0.1846, regime: 'NORMAL', sigmaEffAnnual: 0.5244, mcPConvTerminal: 0.4229, brEstMaeP50: -0.1871, brEstMaeP10: -0.3733, brEstPStop: 0.5255, brDinPStop: 0.6962, diagnosis: 'POSIBLE_VALUE_TRAP' },
+  { ticker: 'FIX', price0: 1217.38, intrinsicPrice: 1615.2, upsidePct: 0.3268, regime: 'NORMAL', sigmaEffAnnual: 0.572, mcPConvTerminal: 0.4213, brEstMaeP50: -0.1742, brEstMaeP10: -0.3703, brEstPStop: 0.492, brDinPStop: 0.6314, diagnosis: 'POSIBLE_VALUE_TRAP' },
+  { ticker: 'HBAN', price0: 13.23, intrinsicPrice: 15.55, upsidePct: 0.1754, regime: 'NORMAL', sigmaEffAnnual: 0.2792, mcPConvTerminal: 0.4069, brEstMaeP50: -0.0856, brEstMaeP10: -0.1938, brEstPStop: 0.1098, brDinPStop: 0.3296, diagnosis: 'POSIBLE_VALUE_TRAP' },
+  { ticker: 'UNH', price0: 347.28, intrinsicPrice: 405.44, upsidePct: 0.1675, regime: 'BAJA_VOL', sigmaEffAnnual: 0.3821, mcPConvTerminal: 0.3886, brEstMaeP50: -0.1224, brEstMaeP10: -0.2698, brEstPStop: 0.2997, brDinPStop: 0.3263, diagnosis: 'POSIBLE_VALUE_TRAP' },
+  { ticker: 'TGT', price0: 166.83, intrinsicPrice: 199.63, upsidePct: 0.1966, regime: 'NORMAL', sigmaEffAnnual: 0.3519, mcPConvTerminal: 0.3442, brEstMaeP50: -0.1085, brEstMaeP10: -0.2433, brEstPStop: 0.222, brDinPStop: 0.3037, diagnosis: 'POSIBLE_VALUE_TRAP' },
+  { ticker: 'CVS', price0: 79.01, intrinsicPrice: 299.15, upsidePct: 2.786, regime: 'NORMAL', sigmaEffAnnual: 0.346, mcPConvTerminal: 0.0, brEstMaeP50: -0.016, brEstMaeP10: -0.077, brEstPStop: 0.005, brDinPStop: 0.005, diagnosis: 'POSIBLE_VALUE_TRAP' },
+];
+
+// Real Top-10 rows extracted verbatim from Modulo_4_Reverse_DCF_v1_0.ipynb stdout (cell 4)
+export interface M4CompanyRow {
+  ticker: string;
+  upsidePct: number; // decimal
+  gRevImpP50: number; // decimal
+  ebitMImpP50: number; // decimal
+  roicImpP50: number | null; // decimal
+  waccImpP50: number; // decimal
+  plausibility: number; // decimal
+  zBrecha: number;
+  mcPConvTerminal: number; // decimal
+  brDinPStop: number; // decimal
+  verdict: string;
+  score: number;
+}
+
+export const M4_TOP_COMPANIES: M4CompanyRow[] = [
+  { ticker: 'DVA', upsidePct: 2.1068, gRevImpP50: 0.0078, ebitMImpP50: 0.1178, roicImpP50: 0.321, waccImpP50: 0.0774, plausibility: 0.0694, zBrecha: -0.463, mcPConvTerminal: 0.0024, brDinPStop: 0.0215, verdict: 'SUBVALORADA_REVISAR_EXPECTATIVAS', score: 64.18 },
+  { ticker: 'FICO', upsidePct: 1.2532, gRevImpP50: 0.1018, ebitMImpP50: 0.4586, roicImpP50: 0.2391, waccImpP50: 0.0869, plausibility: 0.1426, zBrecha: -0.1268, mcPConvTerminal: 0.0715, brDinPStop: 0.188, verdict: 'SUBVALORADA_REVISAR_EXPECTATIVAS', score: 64.17 },
+  { ticker: 'INTU', upsidePct: 1.1012, gRevImpP50: 0.0715, ebitMImpP50: 0.2565, roicImpP50: 0.3096, waccImpP50: 0.0922, plausibility: 0.1092, zBrecha: -0.2761, mcPConvTerminal: 0.0172, brDinPStop: 0.0819, verdict: 'SUBVALORADA_REVISAR_EXPECTATIVAS', score: 64.1 },
+  { ticker: 'ADBE', upsidePct: 1.4978, gRevImpP50: 0.0075, ebitMImpP50: 0.3235, roicImpP50: 0.4394, waccImpP50: 0.0943, plausibility: 0.0661, zBrecha: -0.4842, mcPConvTerminal: 0.0037, brDinPStop: 0.0343, verdict: 'SUBVALORADA_REVISAR_EXPECTATIVAS', score: 64.02 },
+  { ticker: 'APH', upsidePct: 2.3501, gRevImpP50: 0.0945, ebitMImpP50: 0.2179, roicImpP50: 0.3298, waccImpP50: 0.0941, plausibility: 0.0721, zBrecha: -0.4786, mcPConvTerminal: 0.018, brDinPStop: 0.0907, verdict: 'SUBVALORADA_REVISAR_EXPECTATIVAS', score: 63.72 },
+  { ticker: 'GEN', upsidePct: 1.6669, gRevImpP50: 0.1022, ebitMImpP50: 0.4217, roicImpP50: 0.1426, waccImpP50: 0.0873, plausibility: 0.1322, zBrecha: 0.0285, mcPConvTerminal: 0.0047, brDinPStop: 0.035, verdict: 'SUBVALORADA_REVISAR_EXPECTATIVAS', score: 63.72 },
+  { ticker: 'LVS', upsidePct: 1.6225, gRevImpP50: 0.086, ebitMImpP50: 0.2008, roicImpP50: 0.1492, waccImpP50: 0.0851, plausibility: 0.1047, zBrecha: -0.109, mcPConvTerminal: 0.0022, brDinPStop: 0.0299, verdict: 'SUBVALORADA_REVISAR_EXPECTATIVAS', score: 63.47 },
+  { ticker: 'NVDA', upsidePct: 2.4875, gRevImpP50: 0.1613, ebitMImpP50: 0.5532, roicImpP50: 0.1814, waccImpP50: 0.0962, plausibility: 0.0493, zBrecha: -0.5114, mcPConvTerminal: 0.0105, brDinPStop: 0.1036, verdict: 'SUBVALORADA_REVISAR_EXPECTATIVAS', score: 62.73 },
+  { ticker: 'NFLX', upsidePct: 0.9337, gRevImpP50: 0.0937, ebitMImpP50: 0.2877, roicImpP50: 0.2971, waccImpP50: 0.0841, plausibility: 0.1006, zBrecha: -0.1791, mcPConvTerminal: 0.0296, brDinPStop: 0.0566, verdict: 'SUBVALORADA_REVISAR_EXPECTATIVAS', score: 62.34 },
+  { ticker: 'PYPL', upsidePct: 0.7489, gRevImpP50: 0.0486, ebitMImpP50: 0.2352, roicImpP50: null, waccImpP50: 0.0934, plausibility: 0.1876, zBrecha: -0.1745, mcPConvTerminal: 0.0978, brDinPStop: 0.0969, verdict: 'SUBVALORADA_REVISAR_EXPECTATIVAS', score: 62.01 },
+];
+
+// Real Top-10 rows extracted verbatim from Modulo_5_Filtro_Econometrico_NoLineal_v1_0.ipynb stdout (cell 5)
+export interface M5CompanyRow {
+  ticker: string;
+  estadoActivo: string;
+  xi1: number; // decimal
+  p11Reg: number;
+  gamma1: number;
+  girfMtDays: number;
+  hdrModes: number;
+  rhoRecupMt: number; // decimal
+  evtEsGpdAtr: number;
+  tendenciaRobusta: boolean;
+  pesoMaxFinalPct: number; // decimal (e.g. 0.3418 = 34.18%)
+  veredicto: string;
+}
+
+export const M5_TOP_COMPANIES: M5CompanyRow[] = [
+  { ticker: 'BRK.B', estadoActivo: 'TENDENCIA_LIMPIA', xi1: 0.9362, p11Reg: 0.9723, gamma1: 0.065, girfMtDays: 5, hdrModes: 1, rhoRecupMt: 0.2493, evtEsGpdAtr: 3.7256, tendenciaRobusta: true, pesoMaxFinalPct: 0.3418, veredicto: 'CANDIDATA_PRINCIPAL_M5' },
+  { ticker: 'WMT', estadoActivo: 'TENDENCIA_LIMPIA', xi1: 0.9295, p11Reg: 0.9448, gamma1: 0.0557, girfMtDays: 5, hdrModes: 1, rhoRecupMt: 0.2153, evtEsGpdAtr: 3.972, tendenciaRobusta: true, pesoMaxFinalPct: 0.2359, veredicto: 'SOBREVALORADA_EVITAR_O_CORTO' },
+  { ticker: 'CHD', estadoActivo: 'BAJA_VOL_DEBIL', xi1: 0.8894, p11Reg: 0.9476, gamma1: 0.1258, girfMtDays: 5, hdrModes: 1, rhoRecupMt: 0.1693, evtEsGpdAtr: 2.7978, tendenciaRobusta: true, pesoMaxFinalPct: 0.368, veredicto: 'NEUTRAL_MONITOREAR' },
+  { ticker: 'RSG', estadoActivo: 'TENDENCIA_LIMPIA', xi1: 0.8881, p11Reg: 0.9112, gamma1: 0.0336, girfMtDays: 5, hdrModes: 1, rhoRecupMt: 0.17, evtEsGpdAtr: 3.1865, tendenciaRobusta: true, pesoMaxFinalPct: 0.3388, veredicto: 'SOBREVALORADA_EVITAR_O_CORTO' },
+  { ticker: 'CARR', estadoActivo: 'BAJA_VOL_DEBIL', xi1: 0.9796, p11Reg: 0.9503, gamma1: 0.0313, girfMtDays: 5, hdrModes: 1, rhoRecupMt: 0.1233, evtEsGpdAtr: 3.3603, tendenciaRobusta: true, pesoMaxFinalPct: 0.1655, veredicto: 'REVISAR_MODELO_M2' },
+  { ticker: 'CVS', estadoActivo: 'BAJA_VOL_DEBIL', xi1: 0.9804, p11Reg: 0.9445, gamma1: 0.0593, girfMtDays: 5, hdrModes: 1, rhoRecupMt: 0.174, evtEsGpdAtr: 4.606, tendenciaRobusta: true, pesoMaxFinalPct: 0.142, veredicto: 'CANDIDATA_PRINCIPAL_M5' },
+  { ticker: 'CPAY', estadoActivo: 'BAJA_VOL_DEBIL', xi1: 0.9182, p11Reg: 0.9195, gamma1: 0.0295, girfMtDays: 5, hdrModes: 1, rhoRecupMt: 0.2223, evtEsGpdAtr: 4.5702, tendenciaRobusta: true, pesoMaxFinalPct: 0.1515, veredicto: 'NEUTRAL_MONITOREAR' },
+  { ticker: 'KDP', estadoActivo: 'TENDENCIA_LIMPIA', xi1: 0.9235, p11Reg: 0.9328, gamma1: 0.0035, girfMtDays: 5, hdrModes: 1, rhoRecupMt: 0.0985, evtEsGpdAtr: 3.2302, tendenciaRobusta: true, pesoMaxFinalPct: 0.2027, veredicto: 'CANDIDATA_PRINCIPAL_M5' },
+  { ticker: 'EL', estadoActivo: 'BAJA_VOL_DEBIL', xi1: 0.9836, p11Reg: 0.9631, gamma1: 0.0015, girfMtDays: 5, hdrModes: 1, rhoRecupMt: 0.22, evtEsGpdAtr: 5.6359, tendenciaRobusta: true, pesoMaxFinalPct: 0.1002, veredicto: 'SOBREVALORADA_EVITAR_O_CORTO' },
+  { ticker: 'BSX', estadoActivo: 'TENDENCIA_LIMPIA', xi1: 0.9325, p11Reg: 0.931, gamma1: 0.021, girfMtDays: 5, hdrModes: 1, rhoRecupMt: 0.0813, evtEsGpdAtr: 3.3422, tendenciaRobusta: true, pesoMaxFinalPct: 0.1811, veredicto: 'CANDIDATA_PRINCIPAL_M5' },
+];
+
+export interface M2CompanyCsvRow {
+  ticker: string;
+  archetype?: string;
+  model?: string;
+  price0: number;
+  intrinsicPrice: number;
+  upsidePct: number;
+  revenue0?: number;
+  operatingMargin?: number;
+  roic?: number;
+  wacc?: number;
+  netDebt?: number;
+  sharesM?: number;
+  classification?: string;
+}
+
+export interface ActiveCompanyPayload {
+  ticker: string;
+  source: string;
+  marketPrice: number;
+  intrinsicPrice?: number;
+  revenue0?: number;
+  operatingMargin?: number; // % e.g. 18.5
+  roic?: number; // % e.g. 21
+  growthStage1?: number; // % e.g. 9
+  terminalGrowth?: number; // % e.g. 2.5
+  wacc?: number; // % e.g. 9
+  netDebt?: number; // $M
+  sharesM?: number; // M
+  sigmaAnnualPct?: number; // % e.g. 34.6
+}
+
