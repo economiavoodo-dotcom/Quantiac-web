@@ -89,7 +89,8 @@ COV_LOOKBACK = 126          # Ventana causal para covarianza Ledoit-Wolf
 U_MAX = 0.08                # Tope máximo por activo (8%)
 TOP_K_CAP = 25              # Máximo de posiciones activas (mayor diversificación)
 KAPPA_COST = 0.5            # Multiplicador de fricción 4% * ATR(14) / P
-ALLOC_MODE = "max_sharpe_mv"  # "max_sharpe_mv" (v1.3/v1.4), "blend_gmvp" (v1.2) o "top_k_eq" (local)
+ALLOC_MODE = "max_sharpe_mv"  # "max_sharpe_mv", "blend_gmvp", "top_k_eq", "hrp", "erc", "cvar", "cdar", "black_litterman"
+COV_ESTIMATOR = "ledoit_wolf" # "ledoit_wolf", "rmt" (Marchenko-Pastur) o "tyler" (M-estimador robusto)
 RISK_AVERSION = 3.0         # Aversión al riesgo en max mu'w - (gamma/2)w'Sw - costo*|w-w_prev|
 TURNOVER_PENALTY = 1.5      # Multiplicador del costo real 4%*ATR/P dentro del optimizador MV
 IC_SCALE = 0.25             # Contracción Grinold-Kahn: E[r_21d] = IC_SCALE * sigma_21d * score_ML
@@ -97,6 +98,8 @@ SIGNAL_BLEND_GMVP = 0.35    # Solo en mode="blend_gmvp": peso señal ML vs GMVP
 TURNOVER_SMOOTH = 0.35      # Fracción de cartera nueva en cada rebalanceo (0.35 = 35% nueva / 65% previa)
 REBALANCE_STEP_DAYS = 42    # Cada cuántos días hábiles rebalancear (ganador v1.3 = 42d)
 PREDICT_LAST_ONLY = False   # False = obligatorio en backtest_ml para no dejar días en efectivo
+BL_TAU = 0.05               # Incertidumbre del prior en Black-Litterman
+TAIL_ALPHA = 0.95           # Nivel de confianza para Mean-CVaR y Mean-CDaR
 RANDOM_SEED = 42
 
 # -----------------------------------------------------------------------------
@@ -900,6 +903,274 @@ def _ledoit_wolf_const_corr(X: np.ndarray) -> np.ndarray:
     return Sigma
 
 
+def _estimate_cov_rmt(X: np.ndarray) -> np.ndarray:
+    """Limpieza espectral de covarianza vía Marčenko–Pastur (RMT) preservando traza."""
+    T, N = X.shape
+    Xc = X - np.mean(X, axis=0, keepdims=True)
+    S = (Xc.T @ Xc) / max(T, 1)
+    sd = np.sqrt(np.maximum(np.diag(S), 1e-10))
+    corr = np.clip(S / np.outer(sd, sd), -1.0, 1.0)
+    corr = 0.5 * (corr + corr.T)
+    eigvals, eigvecs = np.linalg.eigh(corr)
+    q = max(float(T) / max(float(N), 1.0), 1.05)
+    lam_max = (1.0 + np.sqrt(1.0 / q)) ** 2
+    noise_mask = eigvals <= lam_max
+    if np.any(noise_mask) and np.sum(~noise_mask) >= 1:
+        noise_mean = float(np.mean(eigvals[noise_mask]))
+        eigvals_clean = np.where(noise_mask, max(noise_mean, 1e-4), eigvals)
+    else:
+        eigvals_clean = np.maximum(eigvals, 1e-4)
+    # Rescalar para mantener la traza original (N)
+    eigvals_clean *= float(N) / max(float(np.sum(eigvals_clean)), 1e-8)
+    corr_clean = (eigvecs * eigvals_clean) @ eigvecs.T
+    d_inv = 1.0 / np.sqrt(np.maximum(np.diag(corr_clean), 1e-10))
+    corr_clean = corr_clean * np.outer(d_inv, d_inv)
+    Sigma = corr_clean * np.outer(sd, sd)
+    Sigma = 0.5 * (Sigma + Sigma.T)
+    eig_min = float(np.min(np.linalg.eigvalsh(Sigma)))
+    if eig_min < 1e-8:
+        Sigma += np.eye(N) * (1e-7 - eig_min)
+    return Sigma
+
+
+def _estimate_cov_tyler(X: np.ndarray, shrink: float = 0.15, max_iter: int = 40) -> np.ndarray:
+    """M-estimador de Tyler regularizado (robusto a colas pesadas / outliers elípticos)."""
+    T, N = X.shape
+    Xc = X - np.mean(X, axis=0, keepdims=True)
+    S_sample = (Xc.T @ Xc) / max(T, 1)
+    scale_tr = max(float(np.trace(S_sample)) / max(N, 1), 1e-10)
+    eye = np.eye(N, dtype=float)
+    M = S_sample / scale_tr + 1e-4 * eye
+    M = M / max(float(np.trace(M)) / max(N, 1), 1e-10)
+    for _ in range(max_iter):
+        try:
+            Minv = np.linalg.inv(M)
+        except np.linalg.LinAlgError:
+            Minv = np.linalg.pinv(M)
+        quad = np.einsum("ij,jk,ik->i", Xc, Minv, Xc)
+        w = float(N) / np.maximum(quad, 1e-10)
+        M_new = (Xc.T * w) @ Xc / max(T, 1)
+        M_new = (1.0 - shrink) * M_new + shrink * eye
+        M_new = 0.5 * (M_new + M_new.T)
+        M_new = M_new / max(float(np.trace(M_new)) / max(N, 1), 1e-10)
+        if float(np.linalg.norm(M_new - M)) < 1e-5:
+            M = M_new
+            break
+        M = M_new
+    # Rescalar varianzas marginales a escala robusta (MAD/std acotada)
+    target_var = np.maximum(np.diag(S_sample), 1e-10)
+    d_m = np.sqrt(np.maximum(np.diag(M), 1e-10))
+    corr_t = np.clip(M / np.outer(d_m, d_m), -1.0, 1.0)
+    sd = np.sqrt(target_var)
+    Sigma = corr_t * np.outer(sd, sd)
+    Sigma = 0.5 * (Sigma + Sigma.T)
+    eig_min = float(np.min(np.linalg.eigvalsh(Sigma)))
+    if eig_min < 1e-8:
+        Sigma += np.eye(N) * (1e-7 - eig_min)
+    return Sigma
+
+
+def _estimate_cov(X: np.ndarray) -> np.ndarray:
+    """Despachador causal de estimador de covarianza (M6 multi-plataforma)."""
+    mode = str(COV_ESTIMATOR).lower()
+    if mode == "rmt":
+        return _estimate_cov_rmt(X)
+    if mode == "tyler":
+        return _estimate_cov_tyler(X)
+    return _ledoit_wolf_const_corr(X)
+
+
+def _solve_hrp(Sigma: np.ndarray, ub: float | np.ndarray, target_sum: float = 1.0) -> np.ndarray:
+    """Hierarchical Risk Parity (López de Prado) sin invertir la matriz de covarianza."""
+    N = Sigma.shape[0]
+    if N <= 1:
+        return np.array([target_sum], dtype=float)
+    sd = np.sqrt(np.maximum(np.diag(Sigma), 1e-10))
+    corr = np.clip(Sigma / np.outer(sd, sd), -1.0, 1.0)
+    dist = np.sqrt(np.maximum(0.5 * (1.0 - corr), 0.0))
+    np.fill_diagonal(dist, 0.0)
+
+    # Clustering aglomerativo single-linkage puro NumPy para mantener orden cuasi-diagonal
+    clusters: list[list[int]] = [[i] for i in range(N)]
+    while len(clusters) > 1:
+        best_d = 1e9
+        best_pair = (0, 1)
+        for i in range(len(clusters)):
+            for j in range(i + 1, len(clusters)):
+                d_ij = float(np.min(dist[np.ix_(clusters[i], clusters[j])]))
+                if d_ij < best_d:
+                    best_d = d_ij
+                    best_pair = (i, j)
+        a, b = best_pair
+        merged = clusters[a] + clusters[b]
+        clusters = [c for idx_c, c in enumerate(clusters) if idx_c not in (a, b)]
+        clusters.append(merged)
+    order = clusters[0]
+
+    # Bisección recursiva usando varianza inversa-varianza (IVP) de cada sub-clúster
+    w = np.ones(N, dtype=float)
+    queue: list[list[int]] = [order]
+    while queue:
+        sub = queue.pop(0)
+        if len(sub) <= 1:
+            continue
+        mid = len(sub) // 2
+        left, right = sub[:mid], sub[mid:]
+
+        def _cluster_var(idxs: list[int]) -> float:
+            sub_cov = Sigma[np.ix_(idxs, idxs)]
+            ivp = 1.0 / np.maximum(np.diag(sub_cov), 1e-10)
+            ivp = ivp / np.sum(ivp)
+            return float(ivp @ sub_cov @ ivp)
+
+        vl = _cluster_var(left)
+        vr = _cluster_var(right)
+        alpha = 1.0 - vl / max(vl + vr, 1e-12)
+        w[left] *= alpha
+        w[right] *= (1.0 - alpha)
+        queue.append(left)
+        queue.append(right)
+
+    w = (w / max(float(np.sum(w)), 1e-12)) * target_sum
+    return _proj_boxed_simplex(w, ub=ub, target_sum=target_sum)
+
+
+def _solve_erc(Sigma: np.ndarray, ub: float | np.ndarray, target_sum: float = 1.0, max_iter: int = 200) -> np.ndarray:
+    """Equal Risk Contribution (Risk Parity) vía punto fijo amortiguado."""
+    N = Sigma.shape[0]
+    if N <= 1:
+        return np.array([target_sum], dtype=float)
+    sd = np.sqrt(np.maximum(np.diag(Sigma), 1e-10))
+    w = (1.0 / sd)
+    w = w / np.sum(w)
+    for _ in range(max_iter):
+        Sw = Sigma @ w
+        port_var = max(float(w @ Sw), 1e-12)
+        rc = w * Sw
+        target_rc = port_var / float(N)
+        ratio = np.sqrt(np.clip(target_rc / np.maximum(rc, 1e-12), 0.25, 4.0))
+        w_new = w * ratio
+        w_new = w_new / np.sum(w_new)
+        if float(np.linalg.norm(w_new - w)) < 1e-6:
+            w = w_new
+            break
+        w = 0.5 * w + 0.5 * w_new
+    return _proj_boxed_simplex(w * target_sum, ub=ub, target_sum=target_sum)
+
+
+def _solve_mean_cvar(
+    rets: np.ndarray,
+    mu_h: np.ndarray,
+    ub: float | np.ndarray,
+    target_sum: float = 1.0,
+    alpha: float = 0.95,
+    risk_aversion: float = 3.0,
+    max_iter: int = 120,
+) -> np.ndarray:
+    """Mean-CVaR (Rockafellar-Uryasev) vía subgradiente proyectado en simplex acotado."""
+    T, N = rets.shape
+    w = np.full(N, target_sum / max(N, 1), dtype=float)
+    w = _proj_boxed_simplex(w, ub=ub, target_sum=target_sum)
+    tail_frac = max(1.0 - alpha, 0.01)
+    best_w = w.copy()
+    best_obj = -1e18
+    for it in range(max_iter):
+        port_r = rets @ w
+        losses = -port_r
+        var_q = float(np.quantile(losses, alpha))
+        tail_mask = losses >= var_q
+        if not np.any(tail_mask):
+            tail_mask[int(np.argmax(losses))] = True
+        cvar = var_q + float(np.sum(np.maximum(losses - var_q, 0.0))) / (tail_frac * max(T, 1))
+        grad_cvar = -np.mean(rets[tail_mask], axis=0)
+        obj = float(mu_h @ w) - risk_aversion * cvar * np.sqrt(HORIZON_DAYS)
+        if obj > best_obj:
+            best_obj = obj
+            best_w = w.copy()
+        step = 0.15 / np.sqrt(it + 1.0)
+        grad_obj = mu_h - risk_aversion * np.sqrt(HORIZON_DAYS) * grad_cvar
+        w = _proj_boxed_simplex(w + step * grad_obj, ub=ub, target_sum=target_sum)
+    return best_w
+
+
+def _solve_mean_cdar(
+    rets: np.ndarray,
+    mu_h: np.ndarray,
+    ub: float | np.ndarray,
+    target_sum: float = 1.0,
+    alpha: float = 0.95,
+    risk_aversion: float = 3.0,
+    max_iter: int = 80,
+) -> np.ndarray:
+    """Mean-CDaR (Conditional Drawdown at Risk) vía subgradiente proyectado causal."""
+    T, N = rets.shape
+    w = np.full(N, target_sum / max(N, 1), dtype=float)
+    w = _proj_boxed_simplex(w, ub=ub, target_sum=target_sum)
+    best_w = w.copy()
+    best_obj = -1e18
+    for it in range(max_iter):
+        cum_r = np.cumsum(rets @ w)
+        peaks = np.maximum.accumulate(cum_r)
+        peak_idx = np.zeros(T, dtype=int)
+        cur_p = 0
+        for t in range(T):
+            if cum_r[t] >= cum_r[cur_p]:
+                cur_p = t
+            peak_idx[t] = cur_p
+        dds = peaks - cum_r
+        q_dd = float(np.quantile(dds, alpha))
+        tail_t = np.where(dds >= q_dd)[0]
+        if len(tail_t) == 0:
+            tail_t = np.array([int(np.argmax(dds))])
+        cdar = float(np.mean(dds[tail_t]))
+        grad_dd = np.zeros(N, dtype=float)
+        for t in tail_t:
+            p_t = peak_idx[t]
+            if t > p_t:
+                grad_dd -= np.sum(rets[p_t + 1 : t + 1], axis=0)
+        grad_dd /= float(len(tail_t))
+        obj = float(mu_h @ w) - risk_aversion * cdar
+        if obj > best_obj:
+            best_obj = obj
+            best_w = w.copy()
+        step = 0.12 / np.sqrt(it + 1.0)
+        w = _proj_boxed_simplex(w + step * (mu_h - risk_aversion * grad_dd), ub=ub, target_sum=target_sum)
+    return best_w
+
+
+def _solve_black_litterman(
+    Sigma_h: np.ndarray,
+    mu_views: np.ndarray,
+    w_prior: np.ndarray,
+    risk_aversion: float = 3.0,
+    tau: float = 0.05,
+) -> np.ndarray:
+    """Retornos posteriores de Black-Litterman combinando prior de equilibrio y vistas ML."""
+    N = len(mu_views)
+    pi = risk_aversion * (Sigma_h @ w_prior)
+    tauS = max(tau, 1e-4) * Sigma_h
+    Omega = np.diag(np.maximum(np.diag(tauS), 1e-6))
+    try:
+        tauS_inv = np.linalg.inv(tauS)
+        O_inv = np.linalg.inv(Omega)
+        mu_bl = np.linalg.solve(tauS_inv + O_inv, tauS_inv @ pi + O_inv @ mu_views)
+    except np.linalg.LinAlgError:
+        mu_bl = 0.5 * pi + 0.5 * mu_views
+    return mu_bl
+
+
+def _portfolio_enb(w: np.ndarray, Sigma: np.ndarray) -> float:
+    """Effective Number of Bets (ENB) vía descomposición espectral de contribución al riesgo."""
+    eigvals, eigvecs = np.linalg.eigh(Sigma)
+    eigvals = np.maximum(eigvals, 1e-12)
+    port_var = max(float(w @ Sigma @ w), 1e-12)
+    bet_load = (eigvecs.T @ w)
+    p = (bet_load ** 2) * eigvals / port_var
+    p = np.maximum(p, 1e-12)
+    p = p / np.sum(p)
+    return float(np.exp(-np.sum(p * np.log(p))))
+
+
 def _proj_boxed_simplex(v: np.ndarray, ub: float | np.ndarray, target_sum: float = 1.0) -> np.ndarray:
     """Proyección euclidiana exacta sobre {w : sum(w)=target_sum, 0 <= w_i <= ub_i}."""
     ub_vec = np.full(len(v), float(ub), dtype=float) if np.ndim(ub) == 0 else np.asarray(ub, dtype=float)
@@ -1217,7 +1488,7 @@ def _allocate_m6_m7(
     if ALLOC_MODE == "top_k_eq" and not fallback_gmvp:
         w_sel = _proj_boxed_simplex(ones / len(sel_idx), ub=ub_vec, target_sum=target_sum)
     else:
-        Sigma = _ledoit_wolf_const_corr(rets_sel)
+        Sigma = _estimate_cov(rets_sel)
         try:
             Sinv = np.linalg.inv(Sigma)
         except np.linalg.LinAlgError:
@@ -1241,6 +1512,42 @@ def _allocate_m6_m7(
 
         if fallback_gmvp or colapso_gmvp:
             w_sel = _proj_boxed_simplex(w_gmv, ub=ub_vec, target_sum=target_sum)
+        elif ALLOC_MODE == "hrp":
+            w_sel = _solve_hrp(Sigma, ub=ub_vec, target_sum=target_sum)
+        elif ALLOC_MODE == "erc":
+            w_sel = _solve_erc(Sigma, ub=ub_vec, target_sum=target_sum)
+        elif ALLOC_MODE == "cvar":
+            Sigma_h = Sigma * float(HORIZON_DAYS)
+            mu_h = _compute_mu_h(mu_ml[sel_idx], Sigma_h)
+            w_sel = _solve_mean_cvar(
+                rets_sel, mu_h, ub=ub_vec, target_sum=target_sum,
+                alpha=float(TAIL_ALPHA), risk_aversion=gamma_eff,
+            )
+        elif ALLOC_MODE == "cdar":
+            Sigma_h = Sigma * float(HORIZON_DAYS)
+            mu_h = _compute_mu_h(mu_ml[sel_idx], Sigma_h)
+            w_sel = _solve_mean_cdar(
+                rets_sel, mu_h, ub=ub_vec, target_sum=target_sum,
+                alpha=float(TAIL_ALPHA), risk_aversion=gamma_eff,
+            )
+        elif ALLOC_MODE == "black_litterman":
+            Sigma_h = Sigma * float(HORIZON_DAYS)
+            mu_views = _compute_mu_h(mu_ml[sel_idx], Sigma_h)
+            mu_bl = _solve_black_litterman(
+                Sigma_h, mu_views, w_prior=w_gmv / max(float(np.sum(w_gmv)), 1e-8),
+                risk_aversion=gamma_eff, tau=float(BL_TAU),
+            )
+            if has_prev:
+                w_prev_sel = np.maximum(w_prev[sel_idx], 0.0)
+                cost_vec = float(TURNOVER_PENALTY) * (0.04 * np.maximum(atr_pct[sel_idx], 1e-4))
+            else:
+                w_prev_sel = w_gmv.copy()
+                cost_vec = np.zeros(len(sel_idx), dtype=float)
+            w_sel = _solve_mv_turnover_simplex(
+                mu_h=mu_bl, Sigma_h=Sigma_h, cost_vec=cost_vec,
+                w_prev_sel=w_prev_sel, w_init=w_gmv, ub=ub_vec,
+                target_sum=target_sum, risk_aversion=gamma_eff,
+            )
         elif ALLOC_MODE == "max_sharpe_mv":
             Sigma_h = Sigma * float(HORIZON_DAYS)
             mu_h = _compute_mu_h(mu_ml[sel_idx], Sigma_h)

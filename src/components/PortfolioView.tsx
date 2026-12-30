@@ -11,8 +11,12 @@ import {
 import { Download } from 'lucide-react';
 import { M6_M7_POSITIONS, M6_META } from '../data/quanticData';
 import { downloadCsv, rebalanceWithCap } from '../lib/quantMath';
+import { PortfolioLabSection } from './PortfolioLabSection';
+
+type PortfolioTab = 'snapshot' | 'lab' | 'export';
 
 export const PortfolioView: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<PortfolioTab>('snapshot');
   const [maxWeightCapPct, setMaxWeightCapPct] = useState(15.0);
   const [cashReservePct, setCashReservePct] = useState(M6_META.cashPct);
 
@@ -68,20 +72,50 @@ export const PortfolioView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <p className="text-xs font-medium text-teal-700 mb-1">
-            Módulo 6 v1.0.0 · {M6_META.mode} · {M6_META.dateRange}
+            Módulo 6 v1.5 · Multi-plataforma · {M6_META.dateRange}
           </p>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Constructor de portafolios (Gupta–Varga–Bodnar + Michaud REF)
+            Constructor de portafolios y análisis previo a entrega
           </h1>
         </div>
-        <button
-          onClick={handleExport}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
-        >
-          <Download className="w-4 h-4" />
-          Exportar CSV
-        </button>
+        {activeTab === 'snapshot' && (
+          <button
+            onClick={handleExport}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            <Download className="w-4 h-4" />
+            Exportar CSV
+          </button>
+        )}
       </div>
+
+      {/* View Switcher */}
+      <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg w-fit max-w-full overflow-x-auto">
+        {([
+          { id: 'snapshot', label: 'Snapshot M6' },
+          { id: 'lab', label: 'Laboratorio de Pesos' },
+          { id: 'export', label: 'Exportar Plataforma' },
+        ] as Array<{ id: PortfolioTab; label: string }>).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
+              activeTab === tab.id
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'lab' && <PortfolioLabSection mode="lab" />}
+      {activeTab === 'export' && <PortfolioLabSection mode="export" />}
+
+      {activeTab === 'snapshot' && (
+        <>
 
       {/* M6 Key Diagnostics */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -250,6 +284,8 @@ export const PortfolioView: React.FC = () => {
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

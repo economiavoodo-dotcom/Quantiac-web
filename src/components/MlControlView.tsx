@@ -293,7 +293,10 @@ export const MlControlView: React.FC = () => {
   const [competitionType, setCompetitionType] = useState<'stocks_nasdaq100' | 'stocks_s&p500'>('stocks_nasdaq100');
   const [startDate, setStartDate] = useState<'2018-01-01' | '2006-01-01'>('2006-01-01');
   const [modelMode, setModelMode] = useState<'ensemble' | 'ridge'>('ridge');
-  const [allocMode, setAllocMode] = useState<'max_sharpe_mv' | 'blend_gmvp' | 'top_k_eq'>('max_sharpe_mv');
+  const [allocMode, setAllocMode] = useState<
+    'max_sharpe_mv' | 'blend_gmvp' | 'top_k_eq' | 'hrp' | 'erc' | 'cvar' | 'cdar' | 'black_litterman'
+  >('max_sharpe_mv');
+  const [covEstimator, setCovEstimator] = useState<'ledoit_wolf' | 'rmt' | 'tyler'>('ledoit_wolf');
   const [riskAversion, setRiskAversion] = useState(3.0);
   const [turnoverPenalty, setTurnoverPenalty] = useState(1.5);
   const [useFundamentals, setUseFundamentals] = useState(true);
@@ -320,7 +323,8 @@ export const MlControlView: React.FC = () => {
     id: string;
     nombre: string;
     MODEL_MODE: 'ridge' | 'ensemble';
-    ALLOC_MODE: 'max_sharpe_mv' | 'blend_gmvp' | 'top_k_eq';
+    ALLOC_MODE: 'max_sharpe_mv' | 'blend_gmvp' | 'top_k_eq' | 'hrp' | 'erc' | 'cvar' | 'cdar' | 'black_litterman';
+    COV_ESTIMATOR?: 'ledoit_wolf' | 'rmt' | 'tyler';
     RISK_AVERSION: number;
     TURNOVER_PENALTY: number;
     SIGNAL_BLEND_GMVP: number;
@@ -658,7 +662,8 @@ export const MlControlView: React.FC = () => {
         `'nombre': '${e.nombre}'`,
         `'MODEL_MODE': '${e.MODEL_MODE}'`,
         `'ALLOC_MODE': '${e.ALLOC_MODE}'`,
-        e.ALLOC_MODE === 'max_sharpe_mv'
+        ...(e.COV_ESTIMATOR && e.COV_ESTIMATOR !== 'ledoit_wolf' ? [`'COV_ESTIMATOR': '${e.COV_ESTIMATOR}'`] : []),
+        e.ALLOC_MODE === 'max_sharpe_mv' || e.ALLOC_MODE === 'cvar' || e.ALLOC_MODE === 'cdar' || e.ALLOC_MODE === 'black_litterman'
           ? `'RISK_AVERSION': ${e.RISK_AVERSION.toFixed(1)}, 'TURNOVER_PENALTY': ${e.TURNOVER_PENALTY.toFixed(1)}`
           : `'SIGNAL_BLEND_GMVP': ${e.SIGNAL_BLEND_GMVP.toFixed(2)}`,
         `'REBALANCE_STEP_DAYS': ${e.REBALANCE_STEP_DAYS}`,
@@ -716,6 +721,7 @@ export const MlControlView: React.FC = () => {
         nombre: prev.some((x) => x.nombre === name) ? `${name}_${prev.length + 1}` : name,
         MODEL_MODE: modelMode,
         ALLOC_MODE: allocMode,
+        COV_ESTIMATOR: covEstimator,
         RISK_AVERSION: riskAversion,
         TURNOVER_PENALTY: turnoverPenalty,
         SIGNAL_BLEND_GMVP: blendMlPct / 100,
@@ -778,7 +784,8 @@ export const MlControlView: React.FC = () => {
         [/^U_MAX\s*=\s*.+$/m, `U_MAX = ${(uMaxPct / 100).toFixed(3)}               # Tope máximo por activo`],
         [/^TOP_K_CAP\s*=\s*.+$/m, `TOP_K_CAP = ${topKCap}              # Máximo de posiciones activas`],
         [/^KAPPA_COST\s*=\s*.+$/m, `KAPPA_COST = ${kappaCost.toFixed(1)}            # Multiplicador de fricción 4% * ATR(14) / P`],
-        [/^ALLOC_MODE\s*=\s*.+$/m, `ALLOC_MODE = "${allocMode}"  # Configurado desde Centro ML v1.4`],
+        [/^ALLOC_MODE\s*=\s*.+$/m, `ALLOC_MODE = "${allocMode}"  # Configurado desde Centro ML v1.5`],
+        [/^COV_ESTIMATOR\s*=\s*.+$/m, `COV_ESTIMATOR = "${covEstimator}"  # Configurado desde Centro ML v1.5`],
         [/^RISK_AVERSION\s*=\s*.+$/m, `RISK_AVERSION = ${riskAversion.toFixed(1)}         # Nivel de defensa ante caídas`],
         [/^TURNOVER_PENALTY\s*=\s*.+$/m, `TURNOVER_PENALTY = ${turnoverPenalty.toFixed(1)}      # Freno a cambios caros por comisiones`],
         [/^SIGNAL_BLEND_GMVP\s*=\s*.+$/m, `SIGNAL_BLEND_GMVP = ${(blendMlPct / 100).toFixed(2)}    # Peso de señal ML vs GMVP`],
@@ -1091,32 +1098,65 @@ export const MlControlView: React.FC = () => {
               <span className="text-[11px] text-slate-500">Solo entra si la señal supera ese múltiplo del costo real (4% ATR).</span>
             </label>
 
-            <label className="block sm:col-span-2">
-              <div className="flex justify-between text-xs mb-1.5">
-                <span className="text-slate-700 font-medium">Forma de repartir la cartera</span>
-                <span className="text-slate-500">v1.3</span>
+            <div className="block sm:col-span-2 space-y-3">
+              <div>
+                <div className="flex justify-between text-xs mb-1.5">
+                  <span className="text-slate-700 font-medium">Forma de repartir la cartera</span>
+                  <span className="text-slate-500">v1.3–v1.5</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {([
+                    { id: 'max_sharpe_mv', label: 'Máx. Sharpe' },
+                    { id: 'hrp', label: 'HRP' },
+                    { id: 'erc', label: 'ERC / Risk Parity' },
+                    { id: 'cvar', label: 'Mean–CVaR' },
+                    { id: 'cdar', label: 'Mean–CDaR' },
+                    { id: 'black_litterman', label: 'Black–Litterman' },
+                    { id: 'blend_gmvp', label: 'Mezcla GMVP' },
+                    { id: 'top_k_eq', label: 'Pesos iguales' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setAllocMode(opt.id)}
+                      className={`px-2.5 py-2 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+                        allocMode === opt.id
+                          ? 'bg-teal-700 text-white border-teal-700'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="grid grid-cols-3 gap-2">
-                {([
-                  { id: 'max_sharpe_mv', label: 'Máx. Sharpe' },
-                  { id: 'blend_gmvp', label: 'Mezcla GMVP (v1.2)' },
-                  { id: 'top_k_eq', label: 'Pesos iguales' },
-                ] as const).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setAllocMode(opt.id)}
-                    className={`px-2.5 py-2 text-xs font-medium rounded-md border transition-colors ${
-                      allocMode === opt.id
-                        ? 'bg-teal-700 text-white border-teal-700'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              <div>
+                <div className="flex justify-between text-xs mb-1.5">
+                  <span className="text-slate-700 font-medium">Estimador de covarianza (Σ)</span>
+                  <span className="text-slate-500">M6 multi-plataforma</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {([
+                    { id: 'ledoit_wolf', label: 'Ledoit–Wolf' },
+                    { id: 'rmt', label: 'RMT (Marčenko–Pastur)' },
+                    { id: 'tyler', label: 'Tyler M-Estimador' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setCovEstimator(opt.id)}
+                      className={`px-2.5 py-2 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+                        covEstimator === opt.id
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </label>
+            </div>
 
             {allocMode === 'max_sharpe_mv' ? (
               <>

@@ -35,7 +35,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'm1_m2', label: 'Selección y Valoración', tag: 'M1–M2', icon: Layers },
   { id: 'm3_m4', label: 'Markov y Reverse DCF', tag: 'M3–M4', icon: GitBranch },
   { id: 'm5', label: 'Filtro Econométrico', tag: 'M5', icon: Activity },
-  { id: 'm6', label: 'Portafolio Michaud', tag: 'M6', icon: PieChart },
+  { id: 'm6', label: 'Portafolio y Pesos', tag: 'M6', icon: PieChart },
   { id: 'm7', label: 'Técnico y Costos', tag: 'M7', icon: SlidersHorizontal },
   { id: 'm8', label: 'Backtest Quantiacs', tag: 'M8', icon: BarChart3 },
   { id: 'm9_ml', label: 'Centro ML', tag: 'M9', icon: Cpu },
